@@ -37,7 +37,8 @@ ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
 </head>
 <body>
 <h1>live<span>lap</span> · test capteurs</h1>
-<p class="sub" style="margin:0">Version 7</p>
+<p class="sub" style="margin:0">Version <span id="ver">8</span></p>
+<div class="warn" id="update" hidden>Une nouvelle version de cette page est en ligne. <button class="p" id="update-btn" style="margin-top:8px;width:100%">Mettre à jour</button></div>
 <p class="sub" id="bt-status" style="font-weight:600">Bluetooth : vérification…</p>
 <p class="sub">Page de test interne. Ouvre-la dans l'app <b>Bluefy</b> sur iPhone (Safari ne gère pas le Bluetooth).</p>
 
@@ -362,6 +363,19 @@ window.onerror = function (m, src, line) {
     };
   });
   window.addEventListener("unhandledrejection", function (ev) { log("ERREUR (promesse) : " + (ev.reason && ev.reason.message ? ev.reason.message : String(ev.reason))); });
+  // Self-update: compare with the copy online, bypassing every cache.
+  (function checkUpdate() {
+    var mine = $("ver").textContent;
+    var url = location.pathname + "?check=" + Date.now();
+    fetch(url, { cache: "no-store" }).then(function (r) { return r.text(); }).then(function (t) {
+      var m = t.match(/id="ver">(\d+)</);
+      if (m && m[1] !== mine) {
+        $("update").hidden = false;
+        log("Version " + m[1] + " disponible (tu as la " + mine + ")");
+        $("update-btn").onclick = function () { location.replace(location.pathname + "?v=" + m[1] + "-" + Date.now()); };
+      }
+    }).catch(function () {});
+  })();
   log("Prêt. Réveille ton home trainer (pédale) puis touche Connecter.");
 })();
 </script>

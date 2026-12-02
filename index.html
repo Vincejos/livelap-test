@@ -37,7 +37,7 @@ ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
 </head>
 <body>
 <h1>live<span>lap</span> · test capteurs</h1>
-<p class="sub" style="margin:0">Version 5</p>
+<p class="sub" style="margin:0">Version 6</p>
 <p class="sub" id="bt-status" style="font-weight:600">Bluetooth : vérification…</p>
 <p class="sub">Page de test interne. Ouvre-la dans l'app <b>Bluefy</b> sur iPhone (Safari ne gère pas le Bluetooth).</p>
 
@@ -149,6 +149,10 @@ function reconnectDelay(n) { return Math.min(15000, 1000 * Math.pow(2, Math.max(
 </script>
 
 <script>
+window.onerror = function (m, src, line) {
+  var el = document.getElementById("log");
+  if (el) el.textContent = "ERREUR page : " + m + " (ligne " + line + ")\n" + el.textContent;
+};
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   function U(n) { return "0000" + n.toString(16) + "-0000-1000-8000-00805f9b34fb"; }
@@ -208,15 +212,19 @@ function reconnectDelay(n) { return Math.min(15000, 1000 * Math.pow(2, Math.max(
     var opts = all ? { acceptAllDevices: true, optionalServices: [HR, CP, FTMS] } : this.kind === "hr"
       ? { filters: [{ services: [HR] }] }
       : { filters: [{ services: [FTMS] }, { services: [CP] }], optionalServices: [CP, FTMS] };
-    var req;
-    try { req = navigator.bluetooth.requestDevice(opts); } catch (e) { log("Erreur à l'ouverture : " + e.message); return Promise.resolve(); }
+    var req, answered = false;
+    log("Demande envoyée : " + JSON.stringify(opts));
+    try { req = navigator.bluetooth.requestDevice(opts); } catch (e) { log("Erreur à l'ouverture : " + (e && e.message)); return Promise.resolve(); }
+    if (!req || typeof req.then !== "function") { log("Le navigateur n'a pas répondu à la demande."); return Promise.resolve(); }
+    setTimeout(function () { if (!answered) log("Toujours pas de réponse après 10 s. Si aucune liste n'est affichée, ferme complètement Bluefy (balaye-la vers le haut) et rouvre-la."); }, 10000);
     return req.then(function (d) {
+      answered = true;
       self.device = d; self.closed = false; self.attempt = 0;
       $(self.ui.name).textContent = d.name || "Capteur sans nom";
       d.addEventListener("gattserverdisconnected", function () { self.dropped(); });
       $(self.ui.connect).disabled = true; $(self.ui.disc).disabled = false;
       return self.open();
-    }).catch(function (e) { log("Sélection annulée ou refusée" + (e && e.message ? " : " + e.message : "")); });
+    }).catch(function (e) { answered = true; log("Sélection annulée ou refusée" + (e && e.message ? " : " + e.message : (e ? " : " + String(e) : ""))); });
   };
   Link.prototype.open = function () {
     var self = this;
@@ -340,6 +348,7 @@ function reconnectDelay(n) { return Math.min(15000, 1000 * Math.pow(2, Math.max(
       else power.setErg((power.ergWatts || 150) + (+b.dataset.d));
     };
   });
+  window.addEventListener("unhandledrejection", function (ev) { log("ERREUR (promesse) : " + (ev.reason && ev.reason.message ? ev.reason.message : String(ev.reason))); });
   log("Prêt. Réveille ton home trainer (pédale) puis touche Connecter.");
 })();
 </script>

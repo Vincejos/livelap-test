@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Livelap · Test capteurs</title>
+<style>
+:root{--bg:#07101a;--card:#0f1b2a;--line:#27384f;--ink:#f3f6fa;--mute:#93a3b8;--acc:#ea6a12;--ok:#22a55b;--warn:#e8b400;--bad:#e03b3b;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+h1{font-size:24px;margin:0 0 4px;letter-spacing:-.5px}
+h1 span{color:var(--acc)}
+.sub{color:var(--mute);margin:0 0 16px;font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+.head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+.head b{font-size:18px}
+.pill{font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.pill.on{border-color:var(--ok);color:#6ee7a0}.pill.wait{border-color:var(--warn);color:#f5c842}
+.name{font-size:13px;color:var(--mute);min-height:18px}
+.vals{display:flex;gap:22px;flex-wrap:wrap;margin:8px 0 12px}
+.v{display:flex;align-items:baseline;gap:6px}
+.v strong{font-size:52px;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-1px}
+.v small{color:var(--mute);font-size:16px;font-weight:600}
+.stale strong{color:var(--mute)}
+button{min-height:48px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:#0b1622;color:var(--ink);font:600 16px inherit;font-family:inherit;cursor:pointer}
+button.p{background:var(--acc);border-color:var(--acc);color:#07101a}
+button:disabled{opacity:.4}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row button{flex:1 1 auto}
+.erg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px}
+.target{font-size:14px;color:var(--mute);margin-top:8px}
+.warn{background:#3a2410;border:1px solid var(--acc);border-radius:12px;padding:12px;font-size:14px;margin-bottom:14px}
+ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
+#log{font:12px/1.5 ui-monospace,Menlo,monospace;color:#b6c4d4;white-space:pre-wrap;max-height:220px;overflow:auto;background:#0b1622;border-radius:10px;padding:10px;margin-top:8px}
+</style>
+</head>
+<body>
+<h1>live<span>lap</span> · test capteurs</h1>
+<p class="sub">Page de test interne. Ouvre-la dans l'app <b>Bluefy</b> sur iPhone (Safari ne gère pas le Bluetooth).</p>
+
+<div class="warn" id="nobt" hidden>Ce navigateur ne gère pas le Bluetooth. Sur iPhone, ouvre cette page dans l'app gratuite <b>Bluefy</b>. Sur Android, utilise Chrome.</div>
+
+<div class="card" id="c-power">
+  <div class="head"><b>Home trainer / capteur de puissance</b><span class="pill" id="p-state">Non connecté</span></div>
+  <div class="name" id="p-name"></div>
+  <div class="vals">
+    <div class="v" id="p-w"><strong>--</strong><small>W</small></div>
+    <div class="v" id="p-c"><strong>--</strong><small>rpm</small></div>
+  </div>
+  <div class="row">
+    <button class="p" id="p-connect">Connecter</button>
+    <button id="p-disc" disabled>Déconnecter</button>
+  </div>
+  <div id="erg-box" hidden>
+    <div class="erg">
+      <button data-w="100">100 W</button><button data-w="150">150 W</button><button data-w="200">200 W</button><button data-w="250">250 W</button>
+      <button data-d="-10">−10</button><button data-d="10">+10</button><button data-d="-25">−25</button><button data-d="25">+25</button>
+    </div>
+    <div class="row" style="margin-top:8px"><button id="erg-off">Arrêter le mode ERG</button></div>
+    <div class="target" id="erg-state">Mode ERG : inactif. Choisis une puissance pour que le home trainer la tienne.</div>
+  </div>
+</div>
+
+<div class="card" id="c-hr">
+  <div class="head"><b>Ceinture cardio</b><span class="pill" id="h-state">Non connectée</span></div>
+  <div class="name" id="h-name"></div>
+  <div class="vals"><div class="v" id="h-b"><strong>--</strong><small>bpm</small></div></div>
+  <div class="row">
+    <button class="p" id="h-connect">Connecter</button>
+    <button id="h-disc" disabled>Déconnecter</button>
+  </div>
+</div>
+
+<div class="card">
+  <b>À vérifier</b>
+  <ol>
+    <li>Watts et cadence identiques à ton compteur ou ta montre (à 1 près).</li>
+    <li>Arrête de pédaler : la cadence passe à 0, puis « -- ».</li>
+    <li>Mode ERG : choisis 150 W puis 200 W, la résistance doit suivre.</li>
+    <li>Éteins puis rallume le capteur : l'état passe à « Reconnexion… » puis revient tout seul.</li>
+    <li>Les valeurs passent à « -- » après 4 s sans données.</li>
+  </ol>
+</div>
+
+<div class="card">
+  <div class="head"><b>Journal</b><button id="copy" style="min-height:36px;font-size:14px">Copier</button></div>
+  <div id="log"></div>
+</div>
+
+<script id="logic">
+// Pure logic, same rules as src/ble/parsers.ts, ftmsErg.ts and linkLogic.ts in the app.
+var STALE_MS = 4000;
+function parseHeartRate(b) {
+  if (b.length < 2) return null;
+  var is16 = (b[0] & 1) !== 0;
+  if (is16 && b.length < 3) return null;
+  var bpm = is16 ? (b[1] | (b[2] << 8)) : b[1];
+  return bpm > 20 && bpm < 250 ? bpm : null;
+}
+function int16(b, o) { var v = b[o] | (b[o + 1] << 8); return v > 32767 ? v - 65536 : v; }
+function uint16(b, o) { return b[o] | (b[o + 1] << 8); }
+function parseCyclingPower(b) {
+  if (b.length < 4) return null;
+  var w = int16(b, 2);
+  return w >= 0 && w < 2500 ? w : null;
+}
+function parseCrank(b) {
+  if (b.length < 4) return null;
+  var f = uint16(b, 0);
+  if (!(f & 0x20)) return null;
+  var o = 4;
+  if (f & 0x01) o += 1;
+  if (f & 0x04) o += 2;
+  if (f & 0x10) o += 6;
+  if (o + 4 > b.length) return null;
+  return { revs: uint16(b, o), time: uint16(b, o + 2) };
+}
+function parseBike(b) {
+  var out = { powerW: null, cadenceRpm: null, speedKmh: null };
+  if (b.length < 2) return out;
+  var f = uint16(b, 0), o = 2;
+  function need(n) { return o + n <= b.length; }
+  if (!(f & 0x01)) { if (!need(2)) return out; out.speedKmh = uint16(b, o) / 100; o += 2; }
+  if (f & 0x02) { if (!need(2)) return out; o += 2; }
+  if (f & 0x04) { if (!need(2)) return out; out.cadenceRpm = uint16(b, o) / 2; o += 2; }
+  if (f & 0x08) { if (!need(2)) return out; o += 2; }
+  if (f & 0x10) { if (!need(3)) return out; o += 3; }
+  if (f & 0x20) { if (!need(2)) return out; o += 2; }
+  if (f & 0x40) { if (!need(2)) return out; var w = int16(b, o); out.powerW = w >= 0 && w < 2500 ? w : null; }
+  return out;
+}
+function setTargetPower(w) { w = Math.max(0, Math.min(2000, Math.round(w))); return new Uint8Array([0x05, w & 255, (w >> 8) & 255]); }
+function CrankCadence() { this.prev = null; this.lastEventAt = 0; this.rpm = null; }
+CrankCadence.prototype.update = function (s, now) {
+  var p = this.prev; this.prev = s;
+  if (!p) { this.lastEventAt = now; return this.rpm; }
+  var dr = (s.revs - p.revs) & 0xffff, dt = (s.time - p.time) & 0xffff;
+  if (dr === 0 || dt === 0) { if (now - this.lastEventAt > 3000) this.rpm = 0; return this.rpm; }
+  this.lastEventAt = now;
+  var rpm = dr / (dt / 1024) * 60;
+  if (rpm < 250) this.rpm = Math.round(rpm);
+  return this.rpm;
+};
+function reconnectDelay(n) { return Math.min(15000, 1000 * Math.pow(2, Math.max(0, n))); }
+</script>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var HR = 0x180d, CP = 0x1818, FTMS = 0x1826;
+  var logLines = [];
+  function log(msg) {
+    var t = new Date().toTimeString().slice(0, 8);
+    logLines.push(t + "  " + msg);
+    if (logLines.length > 60) logLines.shift();
+    $("log").textContent = logLines.slice().reverse().join("\n");
+  }
+  $("copy").onclick = function () {
+    var text = logLines.join("\n");
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { log("Journal copié"); }, function () { log("Copie impossible"); });
+  };
+
+  if (!navigator.bluetooth) { $("nobt").hidden = false; $("p-connect").disabled = true; $("h-connect").disabled = true; log("Web Bluetooth indisponible dans ce navigateur"); }
+
+  var vals = { w: { v: null, at: 0 }, c: { v: null, at: 0 }, b: { v: null, at: 0 } };
+  function setVal(k, v) { if (v === null || v === undefined) return; vals[k].v = v; vals[k].at = Date.now(); }
+  function render() {
+    var now = Date.now();
+    [["w", "p-w"], ["c", "p-c"], ["b", "h-b"]].forEach(function (p) {
+      var x = vals[p[0]], el = $(p[1]), stale = !x.at || now - x.at > STALE_MS;
+      el.querySelector("strong").textContent = stale ? "--" : String(Math.round(x.v));
+      el.classList.toggle("stale", stale);
+    });
+  }
+  setInterval(render, 250);
+
+  function Link(kind, ui) {
+    this.kind = kind; this.ui = ui; this.device = null; this.closed = true; this.attempt = 0; this.timer = null;
+    this.cadence = new CrankCadence(); this.control = null; this.ergWatts = null;
+  }
+  Link.prototype.state = function (txt, cls) { var p = $(this.ui.state); p.textContent = txt; p.className = "pill " + (cls || ""); };
+  Link.prototype.pick = function () {
+    var self = this;
+    var opts = this.kind === "hr"
+      ? { filters: [{ services: [HR] }] }
+      : { filters: [{ services: [FTMS] }, { services: [CP] }], optionalServices: [CP, FTMS] };
+    return navigator.bluetooth.requestDevice(opts).then(function (d) {
+      self.device = d; self.closed = false; self.attempt = 0;
+      $(self.ui.name).textContent = d.name || "Capteur sans nom";
+      d.addEventListener("gattserverdisconnected", function () { self.dropped(); });
+      $(self.ui.connect).disabled = true; $(self.ui.disc).disabled = false;
+      return self.open();
+    }).catch(function (e) { log("Sélection annulée ou refusée : " + e.message); });
+  };
+  Link.prototype.open = function () {
+    var self = this;
+    this.state("Connexion…", "wait");
+    log((this.kind === "hr" ? "Cardio" : "Puissance") + " : connexion à " + (this.device.name || "?"));
+    return this.device.gatt.connect().then(function (server) {
+      return self.kind === "hr" ? self.subHr(server) : self.subPower(server);
+    }).then(function () {
+      self.attempt = 0; self.state("Connecté", "on"); log("Connecté");
+      if (self.kind === "power" && self.ergWatts !== null) self.setErg(self.ergWatts);
+    }).catch(function (e) { log("Erreur : " + e.message); self.dropped(); });
+  };
+  Link.prototype.subHr = function (server) {
+    return server.getPrimaryService(HR).then(function (s) { return s.getCharacteristic(0x2a37); }).then(function (c) {
+      c.addEventListener("characteristicvaluechanged", function (ev) { setVal("b", parseHeartRate(new Uint8Array(ev.target.value.buffer))); });
+      return c.startNotifications();
+    });
+  };
+  Link.prototype.subPower = function (server) {
+    var self = this;
+    return server.getPrimaryServices().then(function (list) {
+      var uuids = list.map(function (s) { return s.uuid; });
+      var hasF = uuids.some(function (u) { return u.indexOf("00001826") === 0; });
+      var hasC = uuids.some(function (u) { return u.indexOf("00001818") === 0; });
+      log("Services : " + (hasF ? "FTMS (home trainer) " : "") + (hasC ? "Cycling Power" : ""));
+      var jobs = [];
+      if (hasF) {
+        jobs.push(server.getPrimaryService(FTMS).then(function (s) {
+          return s.getCharacteristic(0x2ad2).then(function (c) {
+            c.addEventListener("characteristicvaluechanged", function (ev) {
+              var x = parseBike(new Uint8Array(ev.target.value.buffer));
+              setVal("w", x.powerW); setVal("c", x.cadenceRpm);
+            });
+            return c.startNotifications();
+          }).then(function () {
+            return s.getCharacteristic(0x2ad9).then(function (cp) {
+              self.control = cp;
+              cp.addEventListener("characteristicvaluechanged", function (ev) {
+                var b = new Uint8Array(ev.target.value.buffer);
+                if (b[0] === 0x80) log("Réponse ERG : commande 0x" + b[1].toString(16) + (b[2] === 1 ? " acceptée" : " refusée (code " + b[2] + ")"));
+              });
+              return cp.startNotifications().then(function () { $("erg-box").hidden = false; });
+            }).catch(function (e) { log("Pilotage ERG indisponible : " + e.message); });
+          });
+        }));
+      } else if (hasC) {
+        jobs.push(server.getPrimaryService(CP).then(function (s) { return s.getCharacteristic(0x2a63); }).then(function (c) {
+          c.addEventListener("characteristicvaluechanged", function (ev) {
+            var b = new Uint8Array(ev.target.value.buffer), crank = parseCrank(b);
+            setVal("w", parseCyclingPower(b));
+            if (crank) setVal("c", self.cadence.update(crank, Date.now()));
+          });
+          return c.startNotifications();
+        }));
+      }
+      return Promise.all(jobs);
+    });
+  };
+  Link.prototype.write = function (bytes) {
+    if (!this.control) return Promise.reject(new Error("pas de pilotage"));
+    var c = this.control;
+    return c.writeValueWithResponse ? c.writeValueWithResponse(bytes) : c.writeValue(bytes);
+  };
+  Link.prototype.setErg = function (w) {
+    var self = this;
+    w = Math.max(50, Math.min(1000, w));
+    this.ergWatts = w;
+    $("erg-state").textContent = "Mode ERG : envoi de " + w + " W…";
+    return this.write(new Uint8Array([0x00])).then(function () { return self.write(new Uint8Array([0x07])); })
+      .then(function () { return self.write(setTargetPower(w)); })
+      .then(function () { $("erg-state").textContent = "Mode ERG : cible " + w + " W. Pédale, la résistance doit s'adapter."; log("Cible ERG " + w + " W envoyée"); })
+      .catch(function (e) { $("erg-state").textContent = "Mode ERG : échec (" + e.message + ")"; log("Échec ERG : " + e.message); });
+  };
+  Link.prototype.ergOff = function () {
+    var self = this;
+    this.ergWatts = null;
+    return this.write(new Uint8Array([0x01])).then(function () { $("erg-state").textContent = "Mode ERG : arrêté."; log("ERG arrêté (reset)"); })
+      .catch(function (e) { log("Arrêt ERG : " + e.message); self.state("Connecté", "on"); });
+  };
+  Link.prototype.dropped = function () {
+    var self = this;
+    this.control = null;
+    if (this.closed) return;
+    if (this.timer) return;
+    var delay = reconnectDelay(this.attempt++);
+    this.state("Reconnexion…", "wait");
+    log("Lien perdu, nouvel essai dans " + delay / 1000 + " s");
+    this.timer = setTimeout(function () { self.timer = null; if (!self.closed) self.open(); }, delay);
+  };
+  Link.prototype.disconnect = function () {
+    this.closed = true;
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    if (this.device && this.device.gatt.connected) this.device.gatt.disconnect();
+    this.state(this.kind === "hr" ? "Non connectée" : "Non connecté", "");
+    $(this.ui.connect).disabled = false; $(this.ui.disc).disabled = true;
+    if (this.kind === "power") $("erg-box").hidden = true;
+    log("Déconnecté");
+  };
+
+  var power = new Link("power", { state: "p-state", name: "p-name", connect: "p-connect", disc: "p-disc" });
+  var hr = new Link("hr", { state: "h-state", name: "h-name", connect: "h-connect", disc: "h-disc" });
+  $("p-connect").onclick = function () { power.pick(); };
+  $("h-connect").onclick = function () { hr.pick(); };
+  $("p-disc").onclick = function () { power.disconnect(); };
+  $("h-disc").onclick = function () { hr.disconnect(); };
+  $("erg-off").onclick = function () { power.ergOff(); };
+  [].forEach.call(document.querySelectorAll(".erg button"), function (b) {
+    b.onclick = function () {
+      if (b.dataset.w) power.setErg(+b.dataset.w);
+      else power.setErg((power.ergWatts || 150) + (+b.dataset.d));
+    };
+  });
+  log("Prêt. Réveille ton home trainer (pédale) puis touche Connecter.");
+})();
+</script>
+</body>
+</html>

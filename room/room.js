@@ -84,7 +84,7 @@
   var session = { plan: null, steps: null, elapsed: 0, running: false, mult: 100, recvAt: 0, coachAt: 0, startLocal: 0 };
   var myMult = 100, ergOn = true, lastErgTarget = null;
   var live = { w: null, wAt: 0, cad: null, cadAt: 0, bpm: null, bpmAt: 0, balance: null };
-  var game = { pts: 0, streak: 0, best: 0, lastIdx: -1, stepLog: [], ws: [] };
+  var game = { pts: 0, streak: 0, best: 0, lastIdx: -1, stepLog: [], ws: [], trace: [] };
   var transport = null;
 
   function elapsedNow() {
@@ -121,7 +121,7 @@
       },
       state: function (p) {
         if (me.role === "coach" || !p) return;
-        if (session.plan !== p.plan || (+p.elapsed || 0) < session.elapsed - 5) { session.plan = p.plan; session.steps = steps(p.plan); game.lastIdx = -1; game.ws = []; game.pts = 0; game.streak = 0; }
+        if (session.plan !== p.plan || (+p.elapsed || 0) < session.elapsed - 5) { session.plan = p.plan; session.steps = steps(p.plan); game.lastIdx = -1; game.ws = []; game.trace = []; game.pts = 0; game.streak = 0; }
         session.elapsed = +p.elapsed || 0; session.running = !!p.running; session.mult = +p.mult || 100;
         session.recvAt = Date.now(); session.coachAt = Date.now(); session.coachName = String(p.coach || "Coach").slice(0, 20);
         coachVideoInfo(p);
@@ -470,7 +470,7 @@
       if (ergOn && power && power.control && c.target && c.target !== lastErgTarget && session.running) { lastErgTarget = c.target; power.setErg(c.target); }
     }
     $("r-coach").textContent = "with " + (session.coachName || "Coach");
-    renderProfile($("r-profile"), c);
+    renderProfile($("r-profile"), c, game.trace);
     renderBoard(w, c);
   }
   function ring(ratio, st) {
@@ -508,6 +508,9 @@
     var ratio = w == null ? null : w / c.target;
     var st = statusOf(ratio, c.step.pct, w == null);
     game.ws.push(w || 0);
+    var hrNow = stale(live.bpmAt) ? null : live.bpm;
+    game.trace.push({ e: c.elapsed, p: w == null ? null : w / me.ftp * 100, hr: hrNow });
+    if (game.trace.length > 7200) game.trace.shift();
     game.stepLog.push(st);
     if (st === "on") { game.streak++; game.pts += 2 * Math.min(3, 1 + Math.floor(game.streak / 30) * 0.5); }
     else if (st === "easy" && w) { game.pts += 1; }
@@ -536,6 +539,20 @@
     if (!c || c.done || !session.running) return;
     r.log.push({ e: Math.round(c.elapsed), i: c.i, w: r.w, hr: r.hr, cad: r.cad, t: Math.round(targetFor(r, c.step)) });
     if (r.log.length > 7200) r.log.shift();
+  }
+  function groupTrace() { // average of every rider, second by second, power as % of each rider's FTP
+    var by = {};
+    Object.keys(riders).forEach(function (id) {
+      var r = riders[id];
+      (r.log || []).forEach(function (x) {
+        var b = by[x.e] || (by[x.e] = { p: 0, n: 0, hr: 0, nh: 0 });
+        if (x.w != null) { b.p += x.w / r.ftp * 100; b.n++; }
+        if (x.hr) { b.hr += x.hr; b.nh++; }
+      });
+    });
+    return Object.keys(by).map(Number).sort(function (a, b) { return a - b; }).map(function (e) {
+      var b = by[e]; return { e: e, p: b.n ? b.p / b.n : null, hr: b.nh ? b.hr / b.nh : null };
+    });
   }
   function riderStats(r) {
     var ws = r.log.map(function (x) { return x.w || 0; }), hrs = r.log.filter(function (x) { return x.hr; }).map(function (x) { return x.hr; });
@@ -597,7 +614,7 @@
       $("c-next").textContent = c.next ? "Next · " + c.next.name + " · " + clock(c.next.dur) + " · " + c.next.pct + "% FTP" : "Last interval";
     } else if (c && c.done) { $("c-iname").textContent = "Session complete"; $("c-count").textContent = "0:00"; $("c-next").textContent = "Open a rider's details for the debrief."; }
     else { $("c-iname").textContent = "Not started"; $("c-count").textContent = "--:--"; $("c-next").textContent = "Pick a workout, share the link, then start."; }
-    if (c) renderProfile($("c-profile"), c);
+    if (c) renderProfile($("c-profile"), c, groupTrace());
     var ids = Object.keys(riders).filter(function (id) { return now - riders[id].at < 60000 || rtc.peers[id]; });
     var counts = { on: 0, under: 0, over: 0, none: 0, easy: 0 }, comps = [], hot = [];
     ids.forEach(function (id) {
@@ -746,20 +763,51 @@
   }
 
   // ---------- shared: workout profile ----------
-  function renderProfile(el, c) {
+  // Heights of the target blocks and of the overlay share one scale: % of FTP.
+  function pctH(pct) { return Math.max(0, Math.min(100, (pct - 30) / 0.9)); }
+  function renderProfile(el, c, trace) {
     var st = session.steps;
     if (!st) { el.innerHTML = ""; return; }
     var tot = totalOf(st);
     if (el.dataset.plan !== session.plan) {
       el.dataset.plan = session.plan;
       el.innerHTML = st.map(function (s) {
-        return '<i style="flex:' + s.dur + ";height:" + Math.min(100, Math.max(18, (s.pct - 30) / 0.9)) + "%;background:" + ZC[zoneIdx(s.pct)] + '"></i>';
-      }).join("") + '<b class="cursor"></b>';
+        return '<i style="flex:' + s.dur + ";height:" + Math.max(18, pctH(s.pct)) + "%;background:" + ZC[zoneIdx(s.pct)] + '"></i>';
+      }).join("") + '<canvas class="trace" aria-hidden="true"></canvas><b class="cursor"></b>';
     }
     el.querySelector(".cursor").style.left = Math.min(100, c.elapsed / tot * 100) + "%";
+    drawTrace(el.querySelector(".trace"), trace || [], tot);
     var sfx = me.role === "coach" ? "-c" : "";
     $("t-done" + sfx).textContent = clock(Math.min(c.elapsed, tot));
     $("t-left" + sfx).textContent = clock(Math.max(0, tot - c.elapsed));
+  }
+  // trace: [{e: seconds into the workout, p: power in % of FTP, hr: bpm}]
+  function drawTrace(cv, trace, tot) {
+    var dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+    if (!W || !H) return;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    var ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+    if (trace.length < 2) return;
+    var X = function (e) { return e / tot * W; };
+    function line(get, color, width) {
+      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineJoin = "round"; ctx.beginPath();
+      var started = false, lastE = -9;
+      trace.forEach(function (x) {
+        var v = get(x);
+        if (v == null || x.e - lastE > 5) { started = false; }
+        if (v != null) { var px = X(x.e), py = H - v / 100 * H; if (started) ctx.lineTo(px, py); else { ctx.moveTo(px, py); started = true; } }
+        lastE = x.e;
+      });
+      ctx.stroke();
+    }
+    // smooth power over 3 s so the line reads at a glance
+    var sm = trace.map(function (x, i) {
+      var a = trace.slice(Math.max(0, i - 2), i + 1).filter(function (y) { return y.p != null; });
+      return a.length ? pctH(a.reduce(function (t, y) { return t + y.p; }, 0) / a.length) : null;
+    });
+    ctx.shadowColor = "rgba(0,0,0,.8)"; ctx.shadowBlur = 3;
+    line(function (x) { return x.hr ? Math.max(0, Math.min(100, (x.hr - 80) / 1.2)) : null; }, "#ff5a5a", 1.6);
+    var i = 0; line(function () { return sm[i++]; }, "#ffffff", 2.2);
   }
 
   // ---------- join ----------

@@ -36,7 +36,10 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
 .prof{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center}
 .profbar{position:relative;height:46px;display:flex;align-items:flex-end;gap:2px}
 .profbar i{display:block;border-radius:3px 3px 0 0;opacity:.85}
-.profbar .cursor{position:absolute;top:-4px;bottom:0;width:3px;background:var(--ink);border-radius:2px}
+.profbar .cursor{position:absolute;top:-4px;bottom:0;width:3px;background:var(--ink);border-radius:2px;opacity:.7}
+.profbar .trace{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#r-profile{height:90px}#c-profile{height:70px}
+.legend{display:flex;gap:12px;font-size:12px;color:var(--mute);margin-top:4px}.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:4px}
 .prof b{font-variant-numeric:tabular-nums}
 
 /* ================= RIDER ================= */
@@ -217,6 +220,7 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
             <div><small>TSS</small><b id="r-tss">--</b></div>
           </div>
           <div class="prof" style="margin-top:12px"><div><div class="lab">Done</div><b id="t-done">0:00</b></div><div class="profbar" id="r-profile"></div><div style="text-align:right"><div class="lab">Left</div><b id="t-left">0:00</b></div></div>
+          <div class="legend"><span><i style="background:#fff"></i>your watts</span><span><i style="background:#ff5a5a"></i>heart rate</span><span>blocks = targets</span></div>
           <div class="small muted" id="r-coach" style="margin-top:6px"></div>
           <div class="small muted" id="r-bal"></div>
         </div>
@@ -302,6 +306,7 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
           <div class="g" style="grid-column:span 2;min-width:0"><span class="lab">Needs attention</span><ul id="g-alerts"></ul></div>
         </div>
         <div class="prof" style="margin-top:12px"><div><div class="lab">Done</div><b id="t-done-c">0:00</b></div><div class="profbar" id="c-profile"></div><div style="text-align:right"><div class="lab">Left</div><b id="t-left-c">0:00</b></div></div>
+        <div class="legend"><span><i style="background:#fff"></i>group average watts (% of each FTP)</span><span><i style="background:#ff5a5a"></i>group average heart rate</span></div>
       </div>
       <p id="grid-empty">No riders yet. Share the room link: riders appear here as soon as they join, with their camera when they turn it on.</p>
       <div id="grid"></div>

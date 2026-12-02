@@ -71,6 +71,9 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
 .pts{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;background:rgba(7,16,26,.55);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
 #r-pts{font-size:28px;font-weight:900;color:#fbbf8a;font-variant-numeric:tabular-nums}
 #r-streak{font-size:13px;color:var(--mute);font-weight:700}#r-streak.hot{color:#fbbf8a}
+.load{display:grid;grid-template-columns:1.4fr 1fr .8fr .8fr;gap:6px;margin-top:8px}
+.load div{background:rgba(7,16,26,.55);border:1px solid var(--line);border-radius:12px;padding:6px 10px;min-width:0}
+.load small{display:block;font-size:11px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.load b{font-size:20px;font-variant-numeric:tabular-nums}.load span{font-size:12px;color:var(--mute)}
 .react{display:flex;gap:6px}.react button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px}
 .vid{position:relative;border-radius:18px;overflow:hidden;background:#000;aspect-ratio:16/9}
 .vid video{width:100%;height:100%;object-fit:cover;display:block}
@@ -207,6 +210,12 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
             </div>
           </div>
           <div class="pts"><div><span class="lab">Lap points</span><div id="r-pts">0</div></div><div id="r-streak">on target = points</div></div>
+          <div class="load" aria-label="Session load">
+            <div title="Normalized power"><small>NP</small><b id="r-np">--</b><span> W</span></div>
+            <div><small>Avg power</small><b id="r-avg">--</b><span> W</span></div>
+            <div><small>IF</small><b id="r-if">--</b></div>
+            <div><small>TSS</small><b id="r-tss">--</b></div>
+          </div>
           <div class="prof" style="margin-top:12px"><div><div class="lab">Done</div><b id="t-done">0:00</b></div><div class="profbar" id="r-profile"></div><div style="text-align:right"><div class="lab">Left</div><b id="t-left">0:00</b></div></div>
           <div class="small muted" id="r-coach" style="margin-top:6px"></div>
           <div class="small muted" id="r-bal"></div>

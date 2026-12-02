@@ -67,6 +67,13 @@
     for (var i = 0; i < ws.length; i++) { sum += ws[i]; if (i >= 30) sum -= ws[i - 30]; if (i >= 29) roll.push(Math.pow(sum / 30, 4)); }
     return Math.round(Math.pow(avg(roll), 0.25));
   }
+  // Training load from 1 s samples: NP, IF = NP / FTP, TSS = hours x IF^2 x 100
+  function load(ws, ftp) {
+    var n = np(ws);
+    if (!n || !ftp) return { np: n, if_: null, tss: null };
+    var IF = n / ftp;
+    return { np: n, if_: IF, tss: Math.round(ws.length / 3600 * IF * IF * 100) };
+  }
   function initials(n) { return String(n || "?").trim().slice(0, 2).toUpperCase(); }
   function vibrate(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} }
 
@@ -77,7 +84,7 @@
   var session = { plan: null, steps: null, elapsed: 0, running: false, mult: 100, recvAt: 0, coachAt: 0, startLocal: 0 };
   var myMult = 100, ergOn = true, lastErgTarget = null;
   var live = { w: null, wAt: 0, cad: null, cadAt: 0, bpm: null, bpmAt: 0, balance: null };
-  var game = { pts: 0, streak: 0, best: 0, lastIdx: -1, stepLog: [] };
+  var game = { pts: 0, streak: 0, best: 0, lastIdx: -1, stepLog: [], ws: [] };
   var transport = null;
 
   function elapsedNow() {
@@ -114,7 +121,7 @@
       },
       state: function (p) {
         if (me.role === "coach" || !p) return;
-        if (session.plan !== p.plan) { session.plan = p.plan; session.steps = steps(p.plan); game.lastIdx = -1; }
+        if (session.plan !== p.plan || (+p.elapsed || 0) < session.elapsed - 5) { session.plan = p.plan; session.steps = steps(p.plan); game.lastIdx = -1; game.ws = []; game.pts = 0; game.streak = 0; }
         session.elapsed = +p.elapsed || 0; session.running = !!p.running; session.mult = +p.mult || 100;
         session.recvAt = Date.now(); session.coachAt = Date.now(); session.coachName = String(p.coach || "Coach").slice(0, 20);
         coachVideoInfo(p);
@@ -432,13 +439,19 @@
     $("r-streak").textContent = game.streak >= 5 ? game.streak + " s streak" : "on target = points";
     $("r-streak").classList.toggle("hot", game.streak >= 30);
     $("r-mult").textContent = myMult + "%";
+    var L = load(game.ws, me.ftp);
+    $("r-np").textContent = L.np ? L.np : "--";
+    $("r-if").textContent = L.if_ ? L.if_.toFixed(2) : "--";
+    $("r-tss").textContent = L.tss != null ? L.tss : "--";
+    $("r-avg").textContent = game.ws.length ? Math.round(avg(game.ws)) : "--";
     $("r-bal").textContent = live.balance ? "L " + live.balance.left + " / R " + live.balance.right : "";
     if (!c) return;
     var zi = c.step ? zoneIdx(c.step.pct) : 0;
     $("athlete").style.setProperty("--glow", ZC[zi]);
     if (c.done) {
       $("r-iname").textContent = "Session complete"; $("r-count").textContent = "0:00"; $("r-target").textContent = "--";
-      $("r-next").textContent = "Great work. " + Math.round(game.pts) + " Lap points."; $("r-state").textContent = "Done"; $("r-state").className = "state on";
+      var LL = load(game.ws, me.ftp);
+      $("r-next").textContent = "Great work. " + Math.round(game.pts) + " Lap points" + (LL.np ? " · NP " + LL.np + " W · IF " + LL.if_.toFixed(2) + " · TSS " + LL.tss : "") + "."; $("r-state").textContent = "Done"; $("r-state").className = "state on";
       ring(1, "on");
     } else {
       $("r-iname").textContent = c.step.name + " · " + c.step.pct + "% FTP";
@@ -494,6 +507,7 @@
     if (c.remaining <= 3.5 && c.remaining > 0.5) beep(660, 0.08);
     var ratio = w == null ? null : w / c.target;
     var st = statusOf(ratio, c.step.pct, w == null);
+    game.ws.push(w || 0);
     game.stepLog.push(st);
     if (st === "on") { game.streak++; game.pts += 2 * Math.min(3, 1 + Math.floor(game.streak / 30) * 0.5); }
     else if (st === "easy" && w) { game.pts += 1; }
@@ -529,8 +543,9 @@
     var work = r.log.filter(function (x) { return session.steps[x.i] && session.steps[x.i].pct >= 75 && x.t; });
     var onT = work.filter(function (x) { var q = (x.w || 0) / x.t; return q >= 0.92 && q <= 1.08; }).length;
     var zones = [0, 0, 0, 0, 0, 0]; ws.forEach(function (w) { zones[zoneIdx(w / r.ftp * 100)]++; });
+    var L = load(ws, r.ftp);
     return {
-      secs: r.log.length, avgW: ws.length ? Math.round(avg(ws)) : null, np: np(ws), kj: Math.round(ws.reduce(function (a, b) { return a + b; }, 0) / 1000),
+      secs: r.log.length, avgW: ws.length ? Math.round(avg(ws)) : null, np: L.np, if_: L.if_, tss: L.tss, kj: Math.round(ws.reduce(function (a, b) { return a + b; }, 0) / 1000),
       avgHr: hrs.length ? Math.round(avg(hrs)) : null, maxHr: hrs.length ? Math.max.apply(null, hrs) : null, avgCad: cads.length ? Math.round(avg(cads)) : null,
       comp: work.length ? Math.round(onT / work.length * 100) : null, zones: zones
     };
@@ -554,7 +569,7 @@
       '<div class="ov-top"><b class="nm"></b><span class="mici"></span><span class="chip"></span></div>' +
       '<div class="ov-bot"><span class="pct">--</span><span class="wt"></span></div><div class="hl"></div></div>' +
       '<canvas class="spark" width="300" height="56"></canvas>' +
-      '<div class="kv"><div><small>Heart rate</small><b class="k-hr">--</b></div><div><small>Cadence</small><b class="k-cad">--</b></div><div><small>FTP</small><b class="k-ftp">--</b></div>' +
+      '<div class="kv"><div><small>Heart rate</small><b class="k-hr">--</b></div><div><small>Cadence</small><b class="k-cad">--</b></div><div><small>NP · IF</small><b class="k-ftp">--</b></div>' +
       '<div><small>This interval</small><b class="k-int">--</b></div><div><small>On target · session</small><b class="k-comp">--</b></div><div><small>Lap points</small><b class="k-pts">--</b></div></div>' +
       '<div class="acts"><button data-a="cheer">Cheer</button><button data-a="down" aria-label="Lower this rider\'s intensity">−5%</button><span class="k-mult">100%</span><button data-a="up" aria-label="Raise this rider\'s intensity">+5%</button><button data-a="mute">Mute</button><button data-a="detail" class="p">Details</button></div>';
     card.querySelector("video").setAttribute("playsinline", "");
@@ -607,7 +622,7 @@
       var hz = hrZone(r.hr, r.maxhr);
       card.querySelector(".k-hr").textContent = r.hr ? r.hr + (hz ? " · Z" + hz : "") : "--";
       card.querySelector(".k-cad").textContent = r.cad == null ? "--" : r.cad + " rpm";
-      card.querySelector(".k-ftp").textContent = r.ftp + " W";
+      card.querySelector(".k-ftp").textContent = s && s.np ? s.np + " W · " + s.if_.toFixed(2) : "after 30 s";
       var itab = c && c.step && r.log ? r.log.filter(function (x) { return x.i === c.i; }) : [];
       var iavg = itab.length ? avg(itab.map(function (x) { return x.w || 0; })) : null, it = itab.length ? avg(itab.map(function (x) { return x.t; })) : null;
       card.querySelector(".k-int").textContent = iavg != null && it ? Math.round(iavg) + " W · " + Math.round(iavg / it * 100) + "%" : "--";
@@ -631,7 +646,7 @@
     $("d-name").textContent = r.name;
     $("d-meta").textContent = "FTP " + r.ftp + " W" + (r.maxhr ? " · max HR " + r.maxhr : "") + " · intensity " + (r.mult || 100) + "%";
     var s = r.log.length ? riderStats(r) : null;
-    var kv = [["Time", s ? clock(s.secs) : "--"], ["Avg power", s && s.avgW != null ? s.avgW + " W" : "--"], ["Normalized", s && s.np ? s.np + " W" : "--"],
+    var kv = [["Time", s ? clock(s.secs) : "--"], ["Avg power", s && s.avgW != null ? s.avgW + " W" : "--"], ["Normalized (NP)", s && s.np ? s.np + " W" : "after 30 s"], ["IF", s && s.if_ ? s.if_.toFixed(2) : "--"], ["TSS", s && s.tss != null ? String(s.tss) : "--"],
       ["Work", s ? s.kj + " kJ" : "--"], ["On target", s && s.comp != null ? s.comp + "%" : "--"], ["Avg HR", s && s.avgHr ? s.avgHr + " bpm" : "--"],
       ["Max HR", s && s.maxHr ? s.maxHr + " bpm" : "--"], ["Avg cadence", s && s.avgCad ? s.avgCad + " rpm" : "--"]];
     $("d-kv").innerHTML = kv.map(function (x) { return "<div><small>" + x[0] + "</small><b>" + x[1] + "</b></div>"; }).join("");

@@ -4,6 +4,7 @@
 (function () {
   "use strict";
   var SUPABASE_URL = "https://fnwdctvtjotfdksrguqv.supabase.co";
+  var DAILY_ROOM_URL = ""; // video room (Daily), e.g. https://livelap.daily.co/room
   var SUPABASE_ANON_KEY = "sb_publishable_2sunB5to4FRe1bTwpjFnoQ_oedF5I69"; // publishable key: public by design
 
   var COACH_IDS = { profile: 1, "t-done": 1, "t-left": 1, "share-url": 1, "share-btn": 1 };
@@ -75,6 +76,7 @@
         session.coachName = String(p.coach || "Coach").slice(0, 20);
       },
       msg: function (p) { if (p && p.text) showMessage(String(p.text).slice(0, 120), p.to && p.to !== me.id ? null : p.from); },
+      chat: function (p) { if (p && p.text) addChat(p); },
       cheer: function (p) { if (p && p.to === me.id) showMessage(String(p.from || "Someone").slice(0, 20) + " cheers you on!"); }
     };
     function deliver(type, payload) { if (handlers[type]) handlers[type](payload); }
@@ -158,6 +160,49 @@
     if (pctOfTarget < 0.9) return "under";
     if (pctOfTarget > 1.08) return "over";
     return "on";
+  }
+
+  // ---------- chat ----------
+  var chatLog = [];
+  function addChat(p) {
+    chatLog.push({ from: String(p.from || "Someone").slice(0, 20), text: String(p.text).slice(0, 200), coach: p.role === "coach", me: p.id === me.id });
+    if (chatLog.length > 40) chatLog.shift();
+    var list = $(me.role === "coach" ? "chat-list-c" : "chat-list");
+    list.innerHTML = chatLog.map(function (m) {
+      return '<li class="' + (m.me ? "me" : "") + (m.coach ? " coach" : "") + '"><b>' + esc(m.me ? "You" : m.from) + (m.coach && !m.me ? " · coach" : "") + "</b> " + esc(m.text) + "</li>";
+    }).join("");
+    list.scrollTop = list.scrollHeight;
+    if (!m_isMine(p) && me.role !== "coach") { var badge = $("chat-new"); if (badge) badge.hidden = false; }
+  }
+  function m_isMine(p) { return p.id === me.id; }
+  function sendChat(text) {
+    text = String(text || "").trim().slice(0, 200);
+    if (!text || !transport) return;
+    var p = { id: me.id, from: me.name, role: me.role, text: text };
+    transport.send("chat", p); addChat(p);
+  }
+  function initChat() {
+    var sfx = me.role === "coach" ? "-c" : "";
+    var input = document.getElementById("chat-text" + sfx);
+    document.getElementById("chat-send" + sfx).onclick = function () { sendChat(input.value); input.value = ""; };
+    input.onkeydown = function (e) { if (e.key === "Enter") { sendChat(input.value); input.value = ""; } };
+    [].forEach.call(document.querySelectorAll("[data-quick]"), function (b) { b.onclick = function () { sendChat(b.getAttribute("data-quick")); }; });
+  }
+
+  // ---------- video (Daily Prebuilt in an iframe, loaded on demand) ----------
+  function initVideo() {
+    var sfx = me.role === "coach" ? "-c" : "";
+    var box = document.getElementById("video" + sfx), btn = document.getElementById("video-btn" + sfx);
+    if (!DAILY_ROOM_URL) { btn.disabled = true; btn.textContent = "Video not configured yet"; return; }
+    btn.onclick = function () {
+      if (box.querySelector("iframe")) { box.innerHTML = ""; btn.textContent = me.role === "coach" ? "Start video" : "Join video"; return; }
+      var f = document.createElement("iframe");
+      f.src = DAILY_ROOM_URL;
+      f.allow = "camera; microphone; autoplay; fullscreen; display-capture";
+      f.title = "Video room";
+      box.appendChild(f);
+      btn.textContent = "Leave video";
+    };
   }
 
   // ---------- messages ----------
@@ -345,6 +390,8 @@
     history.replaceState(null, "", "?room=" + room + (role === "coach" ? "&role=coach" : "") + (LOCAL ? "&local=1" : "") + (SIM ? "&sim=1" : ""));
     transport = connect();
     share();
+    initChat();
+    initVideo();
     wakeLock();
     if (role === "coach") {
       initCoach();

@@ -10,6 +10,7 @@
 --on:#22a55b;--under:#ea6a12;--over:#e8b400;--none:#5b6b80;
 --z1:#8a94a6;--z2:#3b82f6;--z3:#22a55b;--z4:#d9a400;--z5:#ea6a12;--z6:#e03b3b;color-scheme:dark}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 body{padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
 button{min-height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--card2);color:var(--ink);font:600 15px inherit;font-family:inherit;cursor:pointer}
@@ -74,6 +75,14 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
 .spark{display:flex;align-items:flex-end;gap:2px;height:26px}.spark i{flex:1;background:#3b82f6;border-radius:2px}
 .rm{display:flex;justify-content:space-between;font-size:12px;color:#b6c4d4}
 .empty{color:var(--mute)}
+.chat{list-style:none;margin:8px 0;padding:0;display:grid;gap:4px;max-height:220px;overflow:auto}
+.chat li{background:var(--card2);border-radius:10px;padding:6px 10px;font-size:15px;word-wrap:break-word}
+.chat li b{font-size:13px;color:#c9d4e2}.chat li.coach{border:1px solid var(--acc)}.chat li.me{background:#1c2b42}
+.quick{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}.quick button{min-height:36px;font-size:13px;padding:0 10px}
+.video{border-radius:14px;overflow:hidden;background:#000;margin-top:8px}.video iframe{display:block;width:100%;height:260px;border:0}
+#video-c iframe{height:420px}
+.dot-new{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--acc);margin-left:6px}
+
 .ok-t{color:#6ee7a0;font-weight:700}.warn-t{color:#f5a05c;font-weight:700}
 .share{word-break:break-all;font-size:13px;color:#c9d4e2;background:var(--card2);border-radius:10px;padding:8px 10px;margin:6px 0}
 </style>
@@ -135,8 +144,19 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
     </div>
     <div style="display:grid;gap:12px;align-content:start">
       <div class="card">
+        <div class="row" style="justify-content:space-between"><span class="lab">Coach video</span><button id="video-btn">Join video</button></div>
+        <div class="video" id="video"></div>
+        <p class="small muted" style="margin:6px 0 0">Your camera stays off unless you turn it on.</p>
+      </div>
+      <div class="card">
         <div class="row" style="justify-content:space-between"><span class="lab">Room · % of target</span><span class="small muted" id="count-riders"></span></div>
         <ol id="board"></ol>
+      </div>
+      <div class="card">
+        <span class="lab">Chat</span><span class="dot-new" id="chat-new" hidden></span>
+        <ul class="chat" id="chat-list" onclick="document.getElementById('chat-new').hidden=true"></ul>
+        <div class="quick"><button data-quick="Let's go!">Let's go!</button><button data-quick="Feeling strong">Feeling strong</button><button data-quick="This one hurts">This one hurts</button></div>
+        <div class="row" style="flex-wrap:nowrap"><input id="chat-text" maxlength="200" placeholder="Message the room" aria-label="Chat message"><button class="p" id="chat-send">Send</button></div>
       </div>
       <div class="card">
         <span class="lab">My sensors</span>
@@ -173,7 +193,17 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
         <div class="row" style="justify-content:space-between"><span class="lab">Riders · needs attention first</span><span class="small muted"><span id="c-riders">0 riders</span> · <span id="c-sum"></span></span></div>
         <div class="prof" style="margin-top:8px"><div><div class="lab">Done</div><b id="t-done-c">0:00</b></div><div id="profile-c" class="profbar"></div><div style="text-align:right"><div class="lab">Left</div><b id="t-left-c">0:00</b></div></div>
       </div>
+      <div class="card">
+        <div class="row" style="justify-content:space-between"><span class="lab">Your video</span><button class="p" id="video-btn-c">Start video</button></div>
+        <div class="video" id="video-c"></div>
+      </div>
       <div id="grid"></div>
+      <div class="card">
+        <span class="lab">Chat</span>
+        <ul class="chat" id="chat-list-c"></ul>
+        <div class="quick"><button data-quick="Great work everyone!">Great work everyone!</button><button data-quick="Hold the cadence, 90 rpm">Hold 90 rpm</button><button data-quick="Drink!">Drink!</button></div>
+        <div class="row" style="flex-wrap:nowrap"><input id="chat-text-c" maxlength="200" placeholder="Message the room" aria-label="Chat message"><button class="p" id="chat-send-c">Send</button></div>
+      </div>
     </div>
   </div>
 </section>

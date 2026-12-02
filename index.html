@@ -37,7 +37,7 @@ ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
 </head>
 <body>
 <h1>live<span>lap</span> · test capteurs</h1>
-<p class="sub" style="margin:0">Version 4</p>
+<p class="sub" style="margin:0">Version 5</p>
 <p class="sub" id="bt-status" style="font-weight:600">Bluetooth : vérification…</p>
 <p class="sub">Page de test interne. Ouvre-la dans l'app <b>Bluefy</b> sur iPhone (Safari ne gère pas le Bluetooth).</p>
 
@@ -152,7 +152,10 @@ function reconnectDelay(n) { return Math.min(15000, 1000 * Math.pow(2, Math.max(
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   function U(n) { return "0000" + n.toString(16) + "-0000-1000-8000-00805f9b34fb"; }
-  var HR = U(0x180d), CP = U(0x1818), FTMS = U(0x1826);
+  var HR = 0x180d, CP = 0x1818, FTMS = 0x1826;
+  // Bluefy lists devices with short ids; look services and characteristics up with the short id, then the long one.
+  function svcOf(server, n) { return server.getPrimaryService(n).catch(function () { return server.getPrimaryService(U(n)); }); }
+  function charOf(svc, n) { return svc.getCharacteristic(n).catch(function () { return svc.getCharacteristic(U(n)); }); }
   var logLines = [];
   function bytes(ev) { var v = ev.target.value; return new Uint8Array(v.buffer, v.byteOffset || 0, v.byteLength); }
   function hex(b) { return Array.prototype.map.call(b, function (x) { return ("0" + x.toString(16)).slice(-2); }).join(" "); }
@@ -227,7 +230,7 @@ function reconnectDelay(n) { return Math.min(15000, 1000 * Math.pow(2, Math.max(
     }).catch(function (e) { log("Erreur : " + e.message); self.dropped(); });
   };
   Link.prototype.subHr = function (server) {
-    return server.getPrimaryService(HR).then(function (s) { return s.getCharacteristic(U(0x2a37)); }).then(function (c) {
+    return svcOf(server, HR).then(function (s) { return charOf(s, 0x2a37); }).then(function (c) {
       c.addEventListener("characteristicvaluechanged", function (ev) { setVal("b", parseHeartRate(bytes(ev))); });
       return c.startNotifications();
     });
@@ -235,7 +238,7 @@ function reconnectDelay(n) { return Math.min(15000, 1000 * Math.pow(2, Math.max(
   Link.prototype.subPower = function (server) {
     var self = this;
     // Ask for each service directly: browsers name services differently (full, short or upper-case ids).
-    function get(uuid) { return server.getPrimaryService(uuid).then(function (s) { return s; }, function () { return null; }); }
+    function get(n) { return svcOf(server, n).then(function (s) { return s; }, function () { return null; }); }
     if (server.getPrimaryServices) {
       server.getPrimaryServices().then(function (list) {
         log("Services vus : " + list.map(function (x) { return String(x.uuid); }).join(", "));
@@ -246,7 +249,7 @@ function reconnectDelay(n) { return Math.min(15000, 1000 * Math.pow(2, Math.max(
       log("Services : " + (hasF ? "FTMS (home trainer) " : "") + (hasC ? "Cycling Power" : "") + (!hasF && !hasC ? "aucun reconnu" : ""));
       var jobs = [];
       function sub(svc, charId, label, onData) {
-        return svc.getCharacteristic(U(charId)).then(function (c) {
+        return charOf(svc, charId).then(function (c) {
           var first = true;
           c.addEventListener("characteristicvaluechanged", function (ev) {
             var b = bytes(ev);
@@ -262,7 +265,7 @@ function reconnectDelay(n) { return Math.min(15000, 1000 * Math.pow(2, Math.max(
           self.lastFtmsAt = Date.now();
           setVal("w", x.powerW); setVal("c", x.cadenceRpm);
         }));
-        jobs.push(found[0].getCharacteristic(U(0x2ad9)).then(function (cp) {
+        jobs.push(charOf(found[0], 0x2ad9).then(function (cp) {
           self.control = cp;
           cp.addEventListener("characteristicvaluechanged", function (ev) {
             var b = bytes(ev);

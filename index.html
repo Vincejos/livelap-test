@@ -210,7 +210,7 @@ function reconnectDelay(n) { return Math.min(15000, 1000 * Math.pow(2, Math.max(
       d.addEventListener("gattserverdisconnected", function () { self.dropped(); });
       $(self.ui.connect).disabled = true; $(self.ui.disc).disabled = false;
       return self.open();
-    }).catch(function (e) { log("Sélection annulée ou refusée : " + e.message); });
+    }).catch(function (e) { log("Sélection annulée ou refusée" + (e && e.message ? " : " + e.message : "")); });
   };
   Link.prototype.open = function () {
     var self = this;
@@ -231,17 +231,23 @@ function reconnectDelay(n) { return Math.min(15000, 1000 * Math.pow(2, Math.max(
   };
   Link.prototype.subPower = function (server) {
     var self = this;
-    return server.getPrimaryServices().then(function (list) {
-      var uuids = list.map(function (s) { return s.uuid; });
-      var hasF = uuids.some(function (u) { return u.indexOf("00001826") === 0; });
-      var hasC = uuids.some(function (u) { return u.indexOf("00001818") === 0; });
-      log("Services : " + (hasF ? "FTMS (home trainer) " : "") + (hasC ? "Cycling Power" : ""));
+    // Ask for each service directly: browsers name services differently (full, short or upper-case ids).
+    function get(uuid) { return server.getPrimaryService(uuid).then(function (s) { return s; }, function () { return null; }); }
+    if (server.getPrimaryServices) {
+      server.getPrimaryServices().then(function (list) {
+        log("Services vus : " + list.map(function (x) { return String(x.uuid); }).join(", "));
+      }, function () {});
+    }
+    return Promise.all([get(FTMS), get(CP)]).then(function (found) {
+      var hasF = !!found[0], hasC = !!found[1];
+      log("Services : " + (hasF ? "FTMS (home trainer) " : "") + (hasC ? "Cycling Power" : "") + (!hasF && !hasC ? "aucun reconnu" : ""));
       var jobs = [];
       if (hasF) {
-        jobs.push(server.getPrimaryService(FTMS).then(function (s) {
+        jobs.push(Promise.resolve(found[0]).then(function (s) {
           return s.getCharacteristic(U(0x2ad2)).then(function (c) {
             c.addEventListener("characteristicvaluechanged", function (ev) {
               var x = parseBike(new Uint8Array(ev.target.value.buffer));
+              if (!self.seenBike) { self.seenBike = true; log("Premières données du home trainer : " + (x.powerW === null ? "?" : x.powerW) + " W, " + (x.cadenceRpm === null ? "?" : x.cadenceRpm) + " rpm"); }
               setVal("w", x.powerW); setVal("c", x.cadenceRpm);
             });
             return c.startNotifications();
@@ -257,7 +263,7 @@ function reconnectDelay(n) { return Math.min(15000, 1000 * Math.pow(2, Math.max(
           });
         }));
       } else if (hasC) {
-        jobs.push(server.getPrimaryService(CP).then(function (s) { return s.getCharacteristic(U(0x2a63)); }).then(function (c) {
+        jobs.push(Promise.resolve(found[1]).then(function (s) { return s.getCharacteristic(U(0x2a63)); }).then(function (c) {
           c.addEventListener("characteristicvaluechanged", function (ev) {
             var b = new Uint8Array(ev.target.value.buffer), crank = parseCrank(b);
             setVal("w", parseCyclingPower(b));

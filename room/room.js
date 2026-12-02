@@ -1,16 +1,30 @@
-// Livelap live room (web prototype). One page, two roles: athlete and coach.
-// Live data goes through Supabase Realtime broadcast (nothing is stored), or a
-// BroadcastChannel between tabs with ?local=1 for testing.
+// Livelap live room (web prototype). One page, two roles: rider and coach.
+// Live data, chat and the video handshake go through Supabase Realtime broadcast (nothing stored);
+// video and audio go browser to browser (WebRTC). ?local=1 = tabs of one browser, ?sim=1 = simulated rider.
 (function () {
   "use strict";
   var SUPABASE_URL = "https://fnwdctvtjotfdksrguqv.supabase.co";
   var SUPABASE_ANON_KEY = "sb_publishable_2sunB5to4FRe1bTwpjFnoQ_oedF5I69"; // publishable key: public by design
 
-  var COACH_IDS = { profile: 1, "t-done": 1, "t-left": 1, "share-url": 1, "share-btn": 1 };
-  var $ = function (id) { return document.getElementById(me && me.role === "coach" && COACH_IDS[id] ? id + "-c" : id); };
+  var $ = function (id) { return document.getElementById(id); };
   var qs = new URLSearchParams(location.search);
   var LOCAL = qs.get("local") === "1";
   var SIM = qs.get("sim") === "1";
+
+  // ---------- icons (inline SVG, stroke = currentColor) ----------
+  var I = {
+    cam: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3"/></svg>',
+    camOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3M3 3l18 18"/></svg>',
+    mic: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v4"/></svg>',
+    micOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v4M3 3l18 18"/></svg>',
+    eye: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+    sound: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 010 6M19 6a8 8 0 010 12"/></svg>',
+    soundOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4zM17 9l5 6M22 9l-5 6"/></svg>',
+    fire: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22c4 0 7-3 7-7 0-5-5-7-5-12-3 2-4 5-4 7-1-1-2-2-2-4-2 2-3 5-3 9 0 4 3 7 7 7z"/></svg>',
+    clap: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 13l-3-3a1.5 1.5 0 012-2l4 4M9 9l-2-2a1.5 1.5 0 012-2l5 5M12 7l-1-1a1.5 1.5 0 012-2l5 5c2 2 2 6-1 8s-6 2-8 0l-4-4a1.5 1.5 0 012-2l2 2M18 2l1-1M21 5l1-1M20 2l2-1"/></svg>',
+    bolt: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>'
+  };
+  var REACT = { fire: ["Fire", I.fire], clap: ["Clap", I.clap], bolt: ["Power", I.bolt] };
 
   // ---------- workouts (percent of FTP, seconds) ----------
   var PLANS = {
@@ -29,81 +43,171 @@
       [1, 2, 3, 4, 5, 6].reduce(function (a, i) { return a.concat([["VO2max " + i + "/6", 115, 120], ["Recovery", 50, 120]]); }, []),
       [["Cool-down", 50, 300]]) }
   };
-  function steps(planKey) { return (PLANS[planKey] || PLANS.quick).steps.map(function (s) { return { name: s[0], pct: s[1], dur: s[2] }; }); }
+  function steps(key) { return (PLANS[key] || PLANS.quick).steps.map(function (s) { return { name: s[0], pct: s[1], dur: s[2] }; }); }
   function totalOf(st) { return st.reduce(function (t, s) { return t + s.dur; }, 0); }
-  function at(st, elapsed) {
+  function at(st, e) {
     var t = 0;
     for (var i = 0; i < st.length; i++) {
-      if (elapsed < t + st[i].dur) return { i: i, step: st[i], remaining: t + st[i].dur - elapsed, next: st[i + 1] || null };
+      if (e < t + st[i].dur) return { i: i, step: st[i], remaining: t + st[i].dur - e, into: e - t, next: st[i + 1] || null };
       t += st[i].dur;
     }
     return { i: st.length, step: null, remaining: 0, next: null, done: true };
   }
+  var ZC = ["#8a94a6", "#3b82f6", "#22a55b", "#d9a400", "#ea6a12", "#e03b3b"];
+  var ZN = ["Recovery", "Endurance", "Tempo", "Threshold", "VO2max", "Anaerobic"];
+  function zoneIdx(pct) { return pct < 56 ? 0 : pct < 76 ? 1 : pct < 91 ? 2 : pct < 106 ? 3 : pct < 121 ? 4 : 5; }
+  function hrZone(hr, max) { if (!hr || !max) return null; var r = hr / max; return r < 0.6 ? 1 : r < 0.7 ? 2 : r < 0.8 ? 3 : r < 0.9 ? 4 : 5; }
   function clock(s) { s = Math.max(0, Math.ceil(s)); var m = Math.floor(s / 60); return m + ":" + ("0" + (s % 60)).slice(-2); }
-  function zoneColor(pct) { return pct < 56 ? "var(--z1)" : pct < 76 ? "var(--z2)" : pct < 91 ? "var(--z3)" : pct < 106 ? "var(--z4)" : pct < 121 ? "var(--z5)" : "var(--z6)"; }
   function esc(t) { return String(t).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+  function avg(a) { return a.length ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : null; }
+  function np(ws) { // normalized power: 30 s rolling average, 4th power mean
+    if (ws.length < 30) return null;
+    var roll = [], sum = 0;
+    for (var i = 0; i < ws.length; i++) { sum += ws[i]; if (i >= 30) sum -= ws[i - 30]; if (i >= 29) roll.push(Math.pow(sum / 30, 4)); }
+    return Math.round(Math.pow(avg(roll), 0.25));
+  }
+  function initials(n) { return String(n || "?").trim().slice(0, 2).toUpperCase(); }
+  function vibrate(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} }
 
   // ---------- state ----------
   var me = { id: Math.random().toString(36).slice(2, 10), name: "", ftp: 200, maxhr: 0, role: "athlete" };
   var room = (qs.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
-  var riders = {}; // id -> {name, ftp, maxhr, w, hr, cad, at, hist:[]}
-  var session = { plan: null, steps: null, elapsed: 0, running: false, mult: 100, recvAt: 0, coachAt: 0 };
+  var riders = {}; // id -> {name, ftp, maxhr, mult, w, hr, cad, pts, streak, at, hist:[], log:[]}
+  var session = { plan: null, steps: null, elapsed: 0, running: false, mult: 100, recvAt: 0, coachAt: 0, startLocal: 0 };
   var myMult = 100, ergOn = true, lastErgTarget = null;
   var live = { w: null, wAt: 0, cad: null, cadAt: 0, bpm: null, bpmAt: 0, balance: null };
+  var game = { pts: 0, streak: 0, best: 0, lastIdx: -1, stepLog: [] };
   var transport = null;
 
-  function sessionElapsed() {
+  function elapsedNow() {
     if (me.role === "coach") return session.running ? session.elapsed + (Date.now() - session.startLocal) / 1000 : session.elapsed;
     return session.running ? session.elapsed + (Date.now() - session.recvAt) / 1000 : session.elapsed;
+  }
+  function current() {
+    if (!session.steps) return null;
+    var e = elapsedNow(), c = at(session.steps, e);
+    c.elapsed = e; c.total = totalOf(session.steps);
+    c.target = c.step ? Math.round(c.step.pct / 100 * me.ftp * session.mult / 100 * myMult / 100) : null;
+    return c;
+  }
+  function targetFor(r, step) { return step ? step.pct / 100 * r.ftp * session.mult / 100 * (r.mult || 100) / 100 : null; }
+  function statusOf(ratio, stepPct, noData) {
+    if (noData) return "none";
+    if (ratio == null || stepPct < 75) return "easy";
+    if (ratio < 0.92) return "under";
+    if (ratio > 1.08) return "over";
+    return "on";
   }
 
   // ---------- transport ----------
   function connect() {
-    var handlers = {
+    var H = {
       m: function (p) {
         if (!p || !p.id || p.id === me.id) return;
-        var r = riders[p.id] || (riders[p.id] = { hist: [] });
-        r.name = String(p.name || "Rider").slice(0, 20); r.ftp = +p.ftp || 200; r.maxhr = +p.maxhr || 0;
-        r.w = p.w; r.hr = p.hr; r.cad = p.cad; r.at = Date.now();
-        if (typeof p.w === "number") { r.hist.push(p.w); if (r.hist.length > 60) r.hist.shift(); }
+        var r = riders[p.id] || (riders[p.id] = { hist: [], log: [] });
+        r.name = String(p.name || "Rider").slice(0, 20); r.ftp = +p.ftp || 200; r.maxhr = +p.maxhr || 0; r.mult = +p.mult || 100;
+        r.w = typeof p.w === "number" ? p.w : null; r.hr = typeof p.hr === "number" ? p.hr : null; r.cad = typeof p.cad === "number" ? p.cad : null;
+        r.pts = +p.pts || 0; r.streak = +p.streak || 0; r.at = Date.now();
+        if (r.w != null) { r.hist.push(r.w); if (r.hist.length > 90) r.hist.shift(); }
+        if (me.role === "coach") coachLog(p.id, r);
       },
       state: function (p) {
         if (me.role === "coach" || !p) return;
-        session.plan = p.plan; session.steps = steps(p.plan); session.elapsed = +p.elapsed || 0;
-        session.running = !!p.running; session.mult = +p.mult || 100; session.recvAt = Date.now(); session.coachAt = Date.now();
-        session.coachName = String(p.coach || "Coach").slice(0, 20);
-        showVideo(p.live, p.cid);
+        if (session.plan !== p.plan) { session.plan = p.plan; session.steps = steps(p.plan); game.lastIdx = -1; }
+        session.elapsed = +p.elapsed || 0; session.running = !!p.running; session.mult = +p.mult || 100;
+        session.recvAt = Date.now(); session.coachAt = Date.now(); session.coachName = String(p.coach || "Coach").slice(0, 20);
+        coachVideoInfo(p);
       },
-      msg: function (p) { if (p && p.text) showMessage(String(p.text).slice(0, 120), p.to && p.to !== me.id ? null : p.from); },
-      video: function (p) { if (p) showVideo(p.live, p.cid); },
-      rtc: function (p) { onRtc(p); },
+      video: function (p) { if (p) coachVideoInfo(p); },
+      rtc: function (p) { if (p && p.to === me.id) { if (me.role === "coach") coachRtc(p); else riderRtc(p); } },
+      msg: function (p) { if (p && p.text && (!p.to || p.to === me.id)) toast((p.to ? "Private · " : "") + String(p.from || "Coach").slice(0, 20) + ": " + String(p.text).slice(0, 140), "coach"); },
       chat: function (p) { if (p && p.text) addChat(p); },
-      cheer: function (p) { if (p && p.to === me.id) showMessage(String(p.from || "Someone").slice(0, 20) + " cheers you on!"); }
+      cheer: function (p) { if (p && p.to === me.id) { toast(String(p.from || "Coach").slice(0, 20) + " cheers you on!", "cheer"); floatReact("clap", String(p.from || "Coach")); vibrate([60, 40, 60]); } },
+      adj: function (p) { if (p && p.to === me.id && me.role !== "coach") { myMult = Math.max(70, Math.min(130, +p.mult || 100)); lastErgTarget = null; toast("Your coach set your intensity to " + myMult + "%", "coach"); } },
+      react: function (p) { if (p && REACT[p.kind]) floatReact(p.kind, String(p.from || "").slice(0, 20)); }
     };
-    function deliver(type, payload) { if (handlers[type]) handlers[type](payload); }
-
+    function deliver(type, payload) { if (H[type]) H[type](payload); }
     if (LOCAL) {
       var bc = new BroadcastChannel("livelap-" + room);
       bc.onmessage = function (e) { deliver(e.data.type, e.data.payload); };
       setConn(true);
       return { send: function (type, payload) { bc.postMessage({ type: type, payload: payload }); } };
     }
-    if (!SUPABASE_ANON_KEY || !window.supabase) { setConn(false, "Live server not configured yet"); return { send: function () {} }; }
-    var client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { realtime: { params: { eventsPerSecond: 20 } } });
+    if (!SUPABASE_ANON_KEY || !window.supabase) { setConn(false, "Live server not configured"); return { send: function () {} }; }
+    var client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { realtime: { params: { eventsPerSecond: 30 } } });
     var ch = client.channel("livelap-" + room, { config: { broadcast: { self: false } } });
-    Object.keys(handlers).forEach(function (ev) { ch.on("broadcast", { event: ev }, function (m) { deliver(ev, m.payload); }); });
+    Object.keys(H).forEach(function (ev) { ch.on("broadcast", { event: ev }, function (m) { deliver(ev, m.payload); }); });
     ch.subscribe(function (status) {
       if (status === "SUBSCRIBED") setConn(true);
-      else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") setConn(false, "Reconnecting to the room…");
+      else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") setConn(false, "Reconnecting…");
     });
     return { send: function (type, payload) { ch.send({ type: "broadcast", event: type, payload: payload }); } };
   }
   function setConn(ok, why) { var el = $("conn"); el.textContent = ok ? "Live" : (why || "Offline"); el.className = "pill " + (ok ? "live" : "warn"); }
+  function send(t, p) { if (transport) transport.send(t, p); }
+
+  // ---------- toasts, reactions, confetti ----------
+  function toast(text, kind) {
+    var el = $("msg"); el.textContent = text; el.className = "toast " + (kind || ""); el.hidden = false;
+    clearTimeout(toast.t); toast.t = setTimeout(function () { el.hidden = true; }, 7000);
+  }
+  function floatReact(kind, from) {
+    var box = $(me.role === "coach" ? "fx-c" : "fx-r"); if (!box || !REACT[kind]) return;
+    var s = document.createElement("div"); s.className = "float";
+    s.style.left = (10 + Math.random() * 70) + "%";
+    s.innerHTML = '<span class="ic">' + REACT[kind][1] + "</span>";
+    var n = document.createElement("small"); n.textContent = from || ""; s.appendChild(n);
+    box.appendChild(s); setTimeout(function () { s.remove(); }, 2600);
+  }
+  function confetti() {
+    var box = $("fx"); if (!box || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    for (var i = 0; i < 50; i++) {
+      var c = document.createElement("i"); c.className = "conf";
+      c.style.left = Math.random() * 100 + "%"; c.style.background = ZC[i % 6];
+      c.style.animationDelay = Math.random() * 0.4 + "s"; c.style.transform = "rotate(" + Math.random() * 360 + "deg)";
+      box.appendChild(c); (function (x) { setTimeout(function () { x.remove(); }, 2600); })(c);
+    }
+  }
+  var actx = null;
+  function beep(f, d) {
+    try {
+      if (!actx) return;
+      var o = actx.createOscillator(), g = actx.createGain();
+      o.frequency.value = f; g.gain.value = 0.08; o.connect(g); g.connect(actx.destination);
+      o.start(); o.stop(actx.currentTime + (d || 0.12));
+    } catch (e) {}
+  }
+  document.addEventListener("click", function () { try { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === "suspended") actx.resume(); } catch (e) {} }, { once: false });
+
+  // ---------- chat ----------
+  var chatLog = [];
+  function addChat(p) {
+    chatLog.push({ from: String(p.from || "Someone").slice(0, 20), text: String(p.text).slice(0, 200), coach: p.role === "coach", mine: p.id === me.id });
+    if (chatLog.length > 50) chatLog.shift();
+    var list = $(me.role === "coach" ? "chat-list-c" : "chat-list");
+    list.innerHTML = chatLog.map(function (m) {
+      return '<li class="' + (m.mine ? "me" : "") + (m.coach ? " coach" : "") + '"><b>' + esc(m.mine ? "You" : m.from) + (m.coach && !m.mine ? " · coach" : "") + "</b> " + esc(m.text) + "</li>";
+    }).join("");
+    list.scrollTop = list.scrollHeight;
+  }
+  function sendChat(text) {
+    text = String(text || "").trim().slice(0, 200);
+    if (!text) return;
+    var p = { id: me.id, from: me.name, role: me.role, text: text };
+    send("chat", p); addChat(p);
+  }
+  function initChat() {
+    var sfx = me.role === "coach" ? "-c" : "";
+    var input = $("chat-text" + sfx);
+    $("chat-send" + sfx).onclick = function () { sendChat(input.value); input.value = ""; };
+    input.onkeydown = function (e) { if (e.key === "Enter") { sendChat(input.value); input.value = ""; } };
+    [].forEach.call(document.querySelectorAll("[data-quick]"), function (b) { b.onclick = function () { sendChat(b.getAttribute("data-quick")); }; });
+  }
 
   // ---------- sensors ----------
-  var power = null, hr = null;
-  function stale(at, ms) { return !at || Date.now() - at > (ms || 4000); }
+  var power = null, hrm = null;
+  function stale(t, ms) { return !t || Date.now() - t > (ms || 4000); }
   function sensorUi(kind, state, info) {
     var el = $(kind === "hr" ? "s-hr" : "s-pw");
     var label = { connecting: "Connecting…", connected: "Connected", reconnecting: "Reconnecting…", disconnected: "Not connected" }[state] || state;
@@ -115,89 +219,34 @@
     var B = window.LivelapBLE;
     power = new B.Link("power", {
       state: function (s, i) { sensorUi("power", s, i); },
-      data: function (d) {
-        var t = Date.now();
-        if (d.w != null) { live.w = d.w; live.wAt = t; }
-        if (d.cad != null) { live.cad = d.cad; live.cadAt = t; }
-        if (d.balance) live.balance = d.balance;
-      },
-      log: note
+      data: function (d) { var t = Date.now(); if (d.w != null) { live.w = d.w; live.wAt = t; } if (d.cad != null) { live.cad = d.cad; live.cadAt = t; } if (d.balance) live.balance = d.balance; },
+      log: function (t) { toast(t); }
     });
-    hr = new B.Link("hr", {
+    hrm = new B.Link("hr", {
       state: function (s, i) { sensorUi("hr", s, i); },
       data: function (d) { if (d.bpm != null) { live.bpm = d.bpm; live.bpmAt = Date.now(); } },
-      log: note
+      log: function (t) { toast(t); }
     });
     $("c-pw").onclick = function () { power.pick(); };
-    $("c-hr").onclick = function () { hr.pick(); };
+    $("c-hr").onclick = function () { hrm.pick(); };
     $("erg").onchange = function () { ergOn = $("erg").checked; lastErgTarget = null; if (!ergOn) power.ergOff(); };
-    if (!window.LivelapBLE.available() && !SIM) note("No Bluetooth here: on iPhone open this page in Bluefy, on Android use Chrome.");
+    if (!B.available() && !SIM) toast("No Bluetooth here: on iPhone open this page in Bluefy, on Android use Chrome.");
   }
-  function note(t) { var el = $("note"); el.textContent = t; el.hidden = false; clearTimeout(note.t); note.t = setTimeout(function () { el.hidden = true; }, 8000); }
-
-  // simulated rider for tests and demos (?sim=1)
   function simTick() {
-    var cur = current();
-    var target = cur && cur.target ? cur.target : me.ftp * 0.5;
-    var k = Date.now() / 1000;
-    live.w = Math.round(target * (0.96 + 0.06 * Math.sin(k / 3 + me.id.length))); live.wAt = Date.now();
-    live.cad = Math.round(88 + 4 * Math.sin(k / 5)); live.cadAt = Date.now();
-    live.bpm = Math.round(110 + (target / me.ftp) * 55); live.bpmAt = Date.now();
+    var c = current(), t = c && c.target ? c.target : me.ftp * 0.5, k = Date.now() / 1000, seed = me.id.charCodeAt(0) % 7;
+    var drift = c && c.step && c.step.pct >= 100 ? 0.9 + seed * 0.025 : 0.98;
+    live.w = Math.round(t * (drift + 0.06 * Math.sin(k / 3 + seed))); live.wAt = Date.now();
+    live.cad = Math.round(86 + seed + 4 * Math.sin(k / 5)); live.cadAt = Date.now();
+    live.bpm = Math.round(105 + seed * 3 + (t / me.ftp) * 60); live.bpmAt = Date.now();
   }
 
-  // ---------- session helpers ----------
-  function current() {
-    if (!session.steps) return null;
-    var e = sessionElapsed(), c = at(session.steps, e);
-    var mult = session.mult / 100 * (me.role === "athlete" ? myMult / 100 : 1);
-    c.elapsed = e; c.total = totalOf(session.steps);
-    c.target = c.step ? Math.round(c.step.pct / 100 * me.ftp * mult) : null;
-    c.targetOf = function (ftp) { return c.step ? c.step.pct / 100 * ftp * session.mult / 100 : null; };
-    return c;
-  }
-  function avg3(r) { var h = r.hist.slice(-3); return h.length ? h.reduce(function (a, b) { return a + b; }, 0) / h.length : null; }
-  function statusOf(pctOfTarget, stepPct, isStale) {
-    if (isStale) return "none";
-    if (pctOfTarget == null || stepPct < 75) return "easy";
-    if (pctOfTarget < 0.9) return "under";
-    if (pctOfTarget > 1.08) return "over";
-    return "on";
-  }
-
-  // ---------- chat ----------
-  var chatLog = [];
-  function addChat(p) {
-    chatLog.push({ from: String(p.from || "Someone").slice(0, 20), text: String(p.text).slice(0, 200), coach: p.role === "coach", me: p.id === me.id });
-    if (chatLog.length > 40) chatLog.shift();
-    var list = $(me.role === "coach" ? "chat-list-c" : "chat-list");
-    list.innerHTML = chatLog.map(function (m) {
-      return '<li class="' + (m.me ? "me" : "") + (m.coach ? " coach" : "") + '"><b>' + esc(m.me ? "You" : m.from) + (m.coach && !m.me ? " · coach" : "") + "</b> " + esc(m.text) + "</li>";
-    }).join("");
-    list.scrollTop = list.scrollHeight;
-    if (!m_isMine(p) && me.role !== "coach") { var badge = $("chat-new"); if (badge) badge.hidden = false; }
-  }
-  function m_isMine(p) { return p.id === me.id; }
-  function sendChat(text) {
-    text = String(text || "").trim().slice(0, 200);
-    if (!text || !transport) return;
-    var p = { id: me.id, from: me.name, role: me.role, text: text };
-    transport.send("chat", p); addChat(p);
-  }
-  function initChat() {
-    var sfx = me.role === "coach" ? "-c" : "";
-    var input = document.getElementById("chat-text" + sfx);
-    document.getElementById("chat-send" + sfx).onclick = function () { sendChat(input.value); input.value = ""; };
-    input.onkeydown = function (e) { if (e.key === "Enter") { sendChat(input.value); input.value = ""; } };
-    [].forEach.call(document.querySelectorAll("[data-quick]"), function (b) { b.onclick = function () { sendChat(b.getAttribute("data-quick")); }; });
-  }
-
-  // ---------- live video in the room (WebRTC, star: each rider <-> coach) ----------
-  // The rider opens the connection (offer) with its camera/mic if turned on; the coach answers with its own.
-  // Supabase only carries the handshake; video and audio go browser to browser. Fine for ~8 riders.
+  // =====================================================================
+  // VIDEO (WebRTC star: each rider <-> coach). Riders open the connection.
+  // =====================================================================
   var ICE = { iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }] };
-  var rtc = { local: null, peers: {}, live: false, coachId: null, pc: null, joined: false, cam: null, mic: null, lastOffer: 0 };
+  var rtc = { local: null, camOn: true, micOn: true, peers: {}, live: false, coachCam: true, coachId: null, pc: null, joined: false, cam: null, mic: null, lastOffer: 0, sound: false };
   var RTC_OK = !!(window.RTCPeerConnection && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
-  function rtcSend(to, type, data) { if (transport) transport.send("rtc", { from: me.id, to: to, type: type, data: data }); }
+  function rtcSend(to, type, data) { send("rtc", { from: me.id, to: to, type: type, data: data }); }
   function gathered(pc) {
     return new Promise(function (res) {
       if (pc.iceGatheringState === "complete") return res();
@@ -207,7 +256,6 @@
   }
   function desc(pc) { return { type: pc.localDescription.type, sdp: pc.localDescription.sdp }; }
   function errName(e) { return e && (e.name || e.message) || String(e); }
-  function onRtc(p) { if (p && p.to === me.id) { if (me.role === "coach") coachRtc(p); else riderRtc(p); } }
   function capVideo(pc, bps) {
     pc.getSenders().forEach(function (snd) {
       if (snd.track && snd.track.kind === "video" && snd.getParameters) {
@@ -216,85 +264,91 @@
       }
     });
   }
+  function setToggle(btn, on, iconOn, iconOff, labelOn, labelOff) {
+    btn.innerHTML = (on ? iconOn : iconOff) + "<span>" + (on ? labelOn : labelOff) + "</span>";
+    btn.classList.toggle("on", !!on); btn.setAttribute("aria-pressed", on ? "true" : "false");
+  }
 
   // ----- coach -----
-  function coachCam() {
-    if (rtc.local) {
-      Object.keys(rtc.peers).forEach(dropPeer);
-      rtc.local.getTracks().forEach(function (t) { t.stop(); }); rtc.local = null; rtc.live = false;
-      $("cam-self").hidden = true; $("cam-start").textContent = "Start camera"; coachVideoState(); coachBroadcast(); return;
-    }
+  function coachStartMedia() {
     if (!RTC_OK) { $("cam-state").textContent = "Video isn't supported in this browser. Use Chrome on a computer."; return; }
     $("cam-state").textContent = "Allow the camera and microphone…";
     navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 } }, audio: { echoCancellation: true, noiseSuppression: true } })
       .then(function (s) {
-        rtc.local = s; rtc.live = true;
+        rtc.local = s; rtc.live = true; rtc.camOn = true; rtc.micOn = true;
         var v = $("cam-self"); v.srcObject = s; v.hidden = false;
-        $("cam-start").textContent = "Stop camera"; coachVideoState(); coachBroadcast();
+        coachMediaUi(); coachBroadcast();
       }, function (e) { $("cam-state").textContent = "Camera blocked (" + errName(e) + "). Allow camera and microphone for this site."; });
   }
-  function coachVideoState() {
+  function coachMediaUi() {
+    var has = !!rtc.local;
+    $("cam-go").hidden = has; $("cam-tools").hidden = !has;
+    setToggle($("t-cam"), rtc.camOn, I.cam, I.camOff, "Camera on", "Camera off");
+    setToggle($("t-mic"), rtc.micOn, I.mic, I.micOff, "Mic on", "Muted");
+    $("cam-self").classList.toggle("dim", !rtc.camOn);
     var n = Object.keys(rtc.peers).filter(function (id) { return rtc.peers[id].pc.connectionState === "connected"; }).length;
-    $("cam-state").textContent = rtc.live ? "You're live · " + n + (n === 1 ? " rider connected" : " riders connected") : "Camera off";
-    $("tiles-empty").hidden = !!$("tiles").children.length;
+    $("cam-state").textContent = has ? "Live · " + n + (n === 1 ? " rider connected" : " riders connected") : "Turn on your camera so riders see and hear you.";
+  }
+  function coachToggle(kind) {
+    if (!rtc.local) return;
+    var on = kind === "video" ? (rtc.camOn = !rtc.camOn) : (rtc.micOn = !rtc.micOn);
+    rtc.local.getTracks().forEach(function (t) { if (t.kind === kind) t.enabled = on; });
+    coachMediaUi(); coachBroadcast();
   }
   function dropPeer(id) {
     var e = rtc.peers[id]; if (!e) return;
     try { e.pc.close(); } catch (x) {}
     delete rtc.peers[id];
-    var t = document.getElementById("tile-" + id); if (t) t.remove();
-    coachVideoState();
-  }
-  function tileFor(id, name) {
-    var t = document.getElementById("tile-" + id);
-    if (!t) {
-      t = document.createElement("div"); t.className = "tile"; t.id = "tile-" + id;
-      var v = document.createElement("video"); v.playsInline = true; v.autoplay = true; v.muted = true; v.setAttribute("playsinline", "");
-      var a = document.createElement("audio"); a.autoplay = true;
-      var lab = document.createElement("span"); lab.className = "tname";
-      var off = document.createElement("span"); off.className = "toff"; off.textContent = "Camera off";
-      t.appendChild(v); t.appendChild(a); t.appendChild(off); t.appendChild(lab);
-      $("tiles").appendChild(t);
-    }
-    t.querySelector(".tname").textContent = name;
-    return t;
+    var card = $("rc-" + id); if (card) { card.classList.remove("cam"); card.querySelector("video").srcObject = null; }
+    coachMediaUi();
   }
   function coachRtc(p) {
     if (p.type !== "offer" || !rtc.local || !p.data || !p.data.desc) return;
     var name = String(p.data.name || "Rider").slice(0, 20);
     if (rtc.peers[p.from]) dropPeer(p.from);
     else if (Object.keys(rtc.peers).length >= 8) return;
-    var pc = new RTCPeerConnection(ICE), entry = { pc: pc };
+    var pc = new RTCPeerConnection(ICE), entry = { pc: pc, mic: !!p.data.mic };
     rtc.peers[p.from] = entry;
-    var tile = tileFor(p.from, name + (p.data.mic ? "" : " · mic off"));
-    var vStream = new MediaStream(), aStream = new MediaStream();
+    if (!riders[p.from]) riders[p.from] = { name: name, ftp: 200, hist: [], log: [], at: Date.now() };
+    var card = ensureCard(p.from);
+    card.querySelector(".mici").innerHTML = p.data.mic ? I.mic : I.micOff;
+    var vS = new MediaStream(), aS = new MediaStream();
     pc.ontrack = function (ev) {
-      if (ev.track.kind === "video") { vStream.addTrack(ev.track); var v = tile.querySelector("video"); v.srcObject = vStream; v.play().catch(function () {}); tile.classList.toggle("cam", !!p.data.cam); }
-      else { aStream.addTrack(ev.track); var a = tile.querySelector("audio"); a.srcObject = aStream; a.play().catch(function () {}); }
+      if (ev.track.kind === "video") { vS.addTrack(ev.track); var v = card.querySelector("video"); v.srcObject = vS; v.play().catch(function () {}); card.classList.toggle("cam", !!p.data.cam); }
+      else { aS.addTrack(ev.track); var a = card.querySelector("audio"); a.srcObject = aS; a.play().catch(function () {}); }
     };
     pc.onconnectionstatechange = function () {
       if (pc.connectionState === "connected") capVideo(pc, 600000);
       if ((pc.connectionState === "failed" || pc.connectionState === "closed") && rtc.peers[p.from] === entry) dropPeer(p.from);
-      coachVideoState();
+      coachMediaUi();
     };
     pc.setRemoteDescription(p.data.desc).then(function () {
-      var jobs = pc.getTransceivers().map(function (tr) {
+      return Promise.all(pc.getTransceivers().map(function (tr) {
         var kind = tr.receiver && tr.receiver.track && tr.receiver.track.kind;
         var track = rtc.local.getTracks().filter(function (t) { return t.kind === kind; })[0];
         if (!track) return null;
         tr.direction = "sendrecv";
         return tr.sender.replaceTrack(track);
-      });
-      return Promise.all(jobs);
+      }));
     }).then(function () { return pc.createAnswer(); }).then(function (a) { return pc.setLocalDescription(a); })
       .then(function () { return gathered(pc); }).then(function () { rtcSend(p.from, "answer", desc(pc)); })
       .catch(function (e) { $("cam-state").textContent = "Video error with " + name + ": " + errName(e); });
   }
 
   // ----- rider -----
+  function coachVideoInfo(p) {
+    if (me.role === "coach") return;
+    var was = rtc.live;
+    rtc.live = !!p.live; rtc.coachCam = p.cam !== false;
+    if (p.cid) rtc.coachId = String(p.cid).slice(0, 20);
+    if (!rtc.live && rtc.pc) { try { rtc.pc.close(); } catch (x) {} rtc.pc = null; }
+    if (rtc.live && !was) toast("The coach is live on camera", "coach");
+    riderMediaUi();
+  }
   function riderConnect() {
     if (rtc.pc) { try { rtc.pc.close(); } catch (x) {} }
-    if (!rtc.joined || !rtc.live || !rtc.coachId) { rtc.pc = null; riderVideoState(); return; }
+    rtc.pc = null;
+    if (!rtc.joined || !rtc.live || !rtc.coachId) { riderMediaUi(); return; }
     var pc = new RTCPeerConnection(ICE); rtc.pc = pc; rtc.lastOffer = Date.now();
     if (rtc.cam) pc.addTrack(rtc.cam.getVideoTracks()[0], rtc.cam); else pc.addTransceiver("video", { direction: "recvonly" });
     if (rtc.mic) pc.addTrack(rtc.mic.getAudioTracks()[0], rtc.mic); else pc.addTransceiver("audio", { direction: "recvonly" });
@@ -302,249 +356,406 @@
     pc.ontrack = function (ev) {
       remote.addTrack(ev.track);
       var v = $("cam-coach"); if (v.srcObject !== remote) v.srcObject = remote;
-      v.hidden = false; v.play().catch(function () {});
-      $("video-sound").hidden = !v.muted;
+      v.muted = !rtc.sound; v.play().catch(function () {});
     };
-    pc.onconnectionstatechange = function () { if (pc.connectionState === "connected") capVideo(pc, 300000); riderVideoState(); };
+    pc.onconnectionstatechange = function () { if (pc.connectionState === "connected") capVideo(pc, 300000); riderMediaUi(); };
     pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).then(function () { return gathered(pc); })
       .then(function () { if (rtc.pc === pc) rtcSend(rtc.coachId, "offer", { desc: desc(pc), name: me.name, cam: !!rtc.cam, mic: !!rtc.mic }); })
       .catch(function (e) { $("video-status").textContent = "Video error: " + errName(e); });
-    riderVideoState();
+    riderMediaUi();
   }
   function riderRtc(p) {
     if (p.type === "answer" && rtc.pc && rtc.pc.signalingState === "have-local-offer") rtc.pc.setRemoteDescription(p.data).catch(function (e) { $("video-status").textContent = "Video error: " + errName(e); });
   }
   function riderTick() {
-    riderVideoState();
+    riderMediaUi();
     if (!rtc.joined || !rtc.live || !rtc.coachId) return;
     var st = rtc.pc ? rtc.pc.connectionState : "none";
     if (st === "connected") return;
     if (!rtc.pc || st === "failed" || st === "closed" || Date.now() - rtc.lastOffer > 12000) riderConnect();
   }
-  function riderVideoState() {
-    var el = $("video-status");
-    if (!RTC_OK) { el.textContent = "Video isn't supported in this browser."; return; }
-    if (!rtc.live) { el.textContent = "The coach's camera is off."; return; }
-    if (!rtc.joined) { el.textContent = "The coach is live."; return; }
-    var st = rtc.pc ? rtc.pc.connectionState : "new";
-    var extra = (rtc.cam ? " · camera on" : "") + (rtc.mic ? " · the coach can hear you" : "");
-    el.textContent = st === "connected" ? "Live" + extra : st === "failed" ? "Connection failed, retrying…" : "Connecting to the coach…";
-  }
   function riderMedia(kind) {
     var key = kind === "video" ? "cam" : "mic";
     if (rtc[key]) {
       rtc[key].getTracks().forEach(function (t) { t.stop(); }); rtc[key] = null;
-      if (kind === "video") $("cam-me").hidden = true;
-      mediaButtons(); riderConnect(); return;
+      riderConnect(); return;
     }
+    if (!RTC_OK) return;
     var c = kind === "video" ? { video: { width: { ideal: 320 }, height: { ideal: 180 }, frameRate: { ideal: 15 } } } : { audio: { echoCancellation: true, noiseSuppression: true } };
     $("video-status").textContent = kind === "video" ? "Allow the camera…" : "Allow the microphone…";
     navigator.mediaDevices.getUserMedia(c).then(function (s) {
       rtc[key] = s;
-      if (kind === "video") { var v = $("cam-me"); v.srcObject = s; v.hidden = false; v.play().catch(function () {}); }
-      mediaButtons(); riderConnect();
-    }, function (e) {
-      $("video-status").textContent = (kind === "video" ? "Camera" : "Microphone") + " blocked (" + errName(e) + "). Allow it for this site in the browser settings.";
-    });
+      if (kind === "video") { var v = $("cam-me"); v.srcObject = s; v.play().catch(function () {}); }
+      if (!rtc.joined) rtc.joined = true;
+      riderConnect();
+    }, function (e) { $("video-status").textContent = (kind === "video" ? "Camera" : "Microphone") + " blocked (" + errName(e) + "). Allow it in the browser settings."; });
   }
-  function mediaButtons() {
-    var show = rtc.live && rtc.joined;
-    $("video-cam").hidden = !show; $("video-mic").hidden = !show;
-    $("video-cam").textContent = rtc.cam ? "Camera off" : "Camera on";
-    $("video-mic").textContent = rtc.mic ? "Mute mic" : "Talk to the coach";
-    $("video-join").textContent = rtc.joined ? "Stop video" : "Watch the coach";
+  function riderMediaUi() {
+    var st = rtc.pc ? rtc.pc.connectionState : "new";
+    var connected = st === "connected";
+    $("cam-me").hidden = !rtc.cam;
+    $("vid-wrap").classList.toggle("on", rtc.joined && connected);
+    $("vid-off").hidden = rtc.joined && connected && rtc.coachCam;
+    $("vid-off").textContent = !RTC_OK ? "Video isn't supported in this browser" : !rtc.live ? "The coach's camera is off" : !rtc.joined ? "Tap Watch to see the coach" : !connected ? "Connecting to the coach…" : "The coach turned the camera off";
+    setToggle($("v-watch"), rtc.joined, I.eye, I.eye, "Watching", "Watch");
+    setToggle($("v-sound"), rtc.sound, I.sound, I.soundOff, "Sound on", "Sound off");
+    setToggle($("v-cam"), !!rtc.cam, I.cam, I.camOff, "Camera on", "Camera off");
+    setToggle($("v-mic"), !!rtc.mic, I.mic, I.micOff, "Mic on", "Mic off");
+    $("v-watch").disabled = !rtc.live;
+    $("video-status").textContent = !rtc.live ? "Coach offline" : connected ? "Live" + (rtc.mic ? " · coach hears you" : "") : rtc.joined ? "Connecting…" : "Coach live";
   }
-  function showVideo(live, coachId) {
-    if (me.role === "coach") return;
-    var was = rtc.live;
-    rtc.live = !!live; if (coachId) rtc.coachId = String(coachId).slice(0, 20);
-    $("video-join").hidden = !rtc.live;
-    if (!rtc.live && rtc.pc) { try { rtc.pc.close(); } catch (x) {} rtc.pc = null; $("cam-coach").hidden = true; }
-    mediaButtons();
-    if (rtc.live && !was) showMessage("The coach turned the camera on");
-  }
-  function initVideo() {
-    if (me.role === "coach") { $("cam-start").onclick = coachCam; setInterval(coachVideoState, 2000); return; }
-    $("video-join").onclick = function () {
-      if (!RTC_OK) return riderVideoState();
-      rtc.joined = !rtc.joined;
-      if (!rtc.joined) { if (rtc.pc) { try { rtc.pc.close(); } catch (x) {} } rtc.pc = null; $("cam-coach").hidden = true; }
-      mediaButtons(); riderConnect();
-    };
-    $("video-cam").onclick = function () { riderMedia("video"); };
-    $("video-mic").onclick = function () { riderMedia("audio"); };
-    $("video-sound").onclick = function () { var v = $("cam-coach"); v.muted = false; v.play().catch(function () {}); $("video-sound").hidden = true; };
+  function initRiderVideo() {
+    $("v-watch").onclick = function () { if (!RTC_OK) return; rtc.joined = !rtc.joined; if (rtc.joined) { rtc.sound = true; } riderConnect(); };
+    $("v-sound").onclick = function () { rtc.sound = !rtc.sound; var v = $("cam-coach"); v.muted = !rtc.sound; v.play().catch(function () {}); riderMediaUi(); };
+    $("v-cam").onclick = function () { riderMedia("video"); };
+    $("v-mic").onclick = function () { riderMedia("audio"); };
     setInterval(riderTick, 2000);
-    riderVideoState();
+    riderMediaUi();
   }
 
-  // ---------- messages ----------
-  function showMessage(text, from) {
-    var el = $("msg"); el.textContent = (from ? from + ": " : "") + text; el.hidden = false;
-    clearTimeout(showMessage.t); showMessage.t = setTimeout(function () { el.hidden = true; }, 9000);
+  // =====================================================================
+  // RIDER SCREEN
+  // =====================================================================
+  var RING = 2 * Math.PI * 88;
+  function renderRider() {
+    var now = Date.now();
+    var w = stale(live.wAt) ? null : live.w, cad = stale(live.cadAt) ? null : live.cad, bpm = stale(live.bpmAt) ? null : live.bpm;
+    var c = current(), coachGone = !session.coachAt || now - session.coachAt > 6000;
+    var ready = !!(c && !coachGone);
+    $("wait").hidden = ready; $("ride").hidden = !ready;
+    $("r-w").textContent = w == null ? "--" : w;
+    $("r-cad").textContent = cad == null ? "--" : cad;
+    $("r-hr").textContent = bpm == null ? "--" : bpm;
+    var hz = hrZone(bpm, me.maxhr);
+    $("r-hrz").textContent = hz ? "Z" + hz + " · " + Math.round(bpm / me.maxhr * 100) + "% max" : "heart rate";
+    $("r-pts").textContent = Math.round(game.pts);
+    $("r-streak").textContent = game.streak >= 5 ? game.streak + " s streak" : "on target = points";
+    $("r-streak").classList.toggle("hot", game.streak >= 30);
+    $("r-mult").textContent = myMult + "%";
+    $("r-bal").textContent = live.balance ? "L " + live.balance.left + " / R " + live.balance.right : "";
+    if (!c) return;
+    var zi = c.step ? zoneIdx(c.step.pct) : 0;
+    $("athlete").style.setProperty("--glow", ZC[zi]);
+    if (c.done) {
+      $("r-iname").textContent = "Session complete"; $("r-count").textContent = "0:00"; $("r-target").textContent = "--";
+      $("r-next").textContent = "Great work. " + Math.round(game.pts) + " Lap points."; $("r-state").textContent = "Done"; $("r-state").className = "state on";
+      ring(1, "on");
+    } else {
+      $("r-iname").textContent = c.step.name + " · " + c.step.pct + "% FTP";
+      $("r-zone").textContent = ZN[zi]; $("r-zone").style.background = ZC[zi];
+      $("r-count").textContent = clock(c.remaining);
+      $("r-count").classList.toggle("final", c.remaining <= 5 && session.running);
+      $("r-iprog").style.width = Math.min(100, c.into / c.step.dur * 100) + "%";
+      $("r-target").textContent = c.target;
+      $("r-next").textContent = c.next ? "Next · " + c.next.name + " · " + clock(c.next.dur) + " · " + Math.round(c.next.pct / 100 * me.ftp * session.mult / 100 * myMult / 100) + " W" : "Last interval, give it all";
+      var ratio = w == null ? null : w / c.target;
+      var st = statusOf(ratio, c.step.pct, w == null);
+      var label = { on: "On target", under: "Push +" + Math.max(1, Math.round(c.target - w)) + " W", over: "Ease off −" + Math.max(1, Math.round(w - c.target)) + " W", easy: "Easy, recover", none: "No power data" }[st];
+      if (!session.running) label = "Paused by the coach";
+      $("r-state").textContent = label; $("r-state").className = "state " + st;
+      ring(ratio == null ? 0 : ratio, st);
+      if (ergOn && power && power.control && c.target && c.target !== lastErgTarget && session.running) { lastErgTarget = c.target; power.setErg(c.target); }
+    }
+    $("r-coach").textContent = "with " + (session.coachName || "Coach");
+    renderProfile($("r-profile"), c);
+    renderBoard(w, c);
+  }
+  function ring(ratio, st) {
+    var f = Math.max(0, Math.min(1, ratio / 1.5));
+    var arc = $("ring-arc");
+    arc.style.strokeDashoffset = String(RING * (1 - f));
+    arc.setAttribute("class", "arc " + st);
+  }
+  var lastRanks = {};
+  function renderBoard(w, c) {
+    var now = Date.now();
+    var rows = Object.keys(riders).filter(function (id) { return now - riders[id].at < 15000; }).map(function (id) {
+      var r = riders[id], t = targetFor(r, c.step), a = avg(r.hist.slice(-3));
+      return { id: id, name: r.name, pct: a != null && t ? a / t : null, pts: r.pts || 0, streak: r.streak || 0 };
+    });
+    rows.push({ id: me.id, name: me.name || "You", you: true, pct: w != null && c.target ? w / c.target : null, pts: game.pts, streak: game.streak });
+    rows.sort(function (a, b) { return b.pts - a.pts; });
+    $("board").innerHTML = rows.map(function (r, i) {
+      var prev = lastRanks[r.id], move = prev == null || prev === i ? "" : prev > i ? '<span class="up">▲</span>' : '<span class="down">▼</span>';
+      var cls = r.pct == null ? "" : r.pct < 0.92 ? "under" : r.pct > 1.08 ? "over" : "on";
+      return '<li class="' + (r.you ? "you" : "") + '"><span class="rk">' + (i + 1) + move + '</span><span class="av" style="background:' + ZC[(r.name.charCodeAt(0) || 0) % 6] + '">' + esc(initials(r.name)) + '</span><span class="nm">' + esc(r.name) + (r.you ? " (you)" : "") + (r.streak >= 30 ? ' <span class="flame">' + I.fire + "</span>" : "") + '</span><span class="pc ' + cls + '">' + (r.pct == null ? "--" : Math.round(r.pct * 100) + "%") + '</span><span class="pt">' + Math.round(r.pts) + "</span></li>";
+    }).join("");
+    lastRanks = {}; rows.forEach(function (r, i) { lastRanks[r.id] = i; });
+    $("r-riders").textContent = rows.length + (rows.length > 1 ? " riders" : " rider");
+  }
+  // once per second: points, streak, interval celebration
+  function riderSecond() {
+    var c = current();
+    if (!c || !session.running) return;
+    var w = stale(live.wAt) ? null : live.w;
+    if (c.done) { celebrate(); return; }
+    if (game.lastIdx !== -1 && c.i !== game.lastIdx) celebrate();
+    if (c.i !== game.lastIdx) { game.lastIdx = c.i; game.stepLog = []; game.stepPct = c.step.pct; game.stepName = c.step.name; vibrate(120); beep(880, 0.2); }
+    if (c.remaining <= 3.5 && c.remaining > 0.5) beep(660, 0.08);
+    var ratio = w == null ? null : w / c.target;
+    var st = statusOf(ratio, c.step.pct, w == null);
+    game.stepLog.push(st);
+    if (st === "on") { game.streak++; game.pts += 2 * Math.min(3, 1 + Math.floor(game.streak / 30) * 0.5); }
+    else if (st === "easy" && w) { game.pts += 1; }
+    else if (st === "under" && ratio > 0.8) { game.pts += 1; game.streak = 0; }
+    else game.streak = 0;
+    game.best = Math.max(game.best, game.streak);
+  }
+  function celebrate() {
+    if (!game.stepLog || !game.stepLog.length || game.stepPct < 75) { game.stepLog = []; return; }
+    var on = game.stepLog.filter(function (s) { return s === "on"; }).length, pct = Math.round(on / game.stepLog.length * 100);
+    $("cel-title").textContent = game.stepName + " done";
+    $("cel-pct").textContent = pct + "%";
+    $("cel-sub").textContent = pct >= 80 ? "on target · great control" : pct >= 50 ? "on target · keep it steady" : "on target · next one, find your rhythm";
+    $("cel").hidden = false; clearTimeout(celebrate.t); celebrate.t = setTimeout(function () { $("cel").hidden = true; }, 3500);
+    if (pct >= 70) confetti();
+    vibrate([80, 60, 80]);
+    game.stepLog = [];
   }
 
-  // ---------- render: shared profile bar ----------
-  function renderProfile(c) {
-    var st = session.steps, el = $("profile");
+  // =====================================================================
+  // COACH SCREEN
+  // =====================================================================
+  var selected = null;
+  function coachLog(id, r) {
+    var c = current();
+    if (!c || c.done || !session.running) return;
+    r.log.push({ e: Math.round(c.elapsed), i: c.i, w: r.w, hr: r.hr, cad: r.cad, t: Math.round(targetFor(r, c.step)) });
+    if (r.log.length > 7200) r.log.shift();
+  }
+  function riderStats(r) {
+    var ws = r.log.map(function (x) { return x.w || 0; }), hrs = r.log.filter(function (x) { return x.hr; }).map(function (x) { return x.hr; });
+    var cads = r.log.filter(function (x) { return x.cad; }).map(function (x) { return x.cad; });
+    var work = r.log.filter(function (x) { return session.steps[x.i] && session.steps[x.i].pct >= 75 && x.t; });
+    var onT = work.filter(function (x) { var q = (x.w || 0) / x.t; return q >= 0.92 && q <= 1.08; }).length;
+    var zones = [0, 0, 0, 0, 0, 0]; ws.forEach(function (w) { zones[zoneIdx(w / r.ftp * 100)]++; });
+    return {
+      secs: r.log.length, avgW: ws.length ? Math.round(avg(ws)) : null, np: np(ws), kj: Math.round(ws.reduce(function (a, b) { return a + b; }, 0) / 1000),
+      avgHr: hrs.length ? Math.round(avg(hrs)) : null, maxHr: hrs.length ? Math.max.apply(null, hrs) : null, avgCad: cads.length ? Math.round(avg(cads)) : null,
+      comp: work.length ? Math.round(onT / work.length * 100) : null, zones: zones
+    };
+  }
+  function intervalTable(r) {
+    return session.steps.map(function (s, i) {
+      var xs = r.log.filter(function (x) { return x.i === i; });
+      if (!xs.length) return null;
+      var aw = avg(xs.map(function (x) { return x.w || 0; })), at_ = avg(xs.map(function (x) { return x.t; }));
+      var hr = xs.filter(function (x) { return x.hr; }).map(function (x) { return x.hr; }), cd = xs.filter(function (x) { return x.cad; }).map(function (x) { return x.cad; });
+      return { name: s.name, pct: s.pct, t: Math.round(at_), w: Math.round(aw), r: at_ ? Math.round(aw / at_ * 100) : null, hr: hr.length ? Math.round(avg(hr)) : null, cad: cd.length ? Math.round(avg(cd)) : null };
+    }).filter(Boolean);
+  }
+  function ensureCard(id) {
+    var card = $("rc-" + id);
+    if (card) return card;
+    card = document.createElement("div"); card.className = "rc"; card.id = "rc-" + id;
+    card.innerHTML =
+      '<div class="rv"><video playsinline autoplay muted></video><audio autoplay></audio>' +
+      '<div class="avatar"></div>' +
+      '<div class="ov-top"><b class="nm"></b><span class="mici"></span><span class="chip"></span></div>' +
+      '<div class="ov-bot"><span class="pct">--</span><span class="wt"></span></div><div class="hl"></div></div>' +
+      '<canvas class="spark" width="300" height="56"></canvas>' +
+      '<div class="kv"><div><small>Heart rate</small><b class="k-hr">--</b></div><div><small>Cadence</small><b class="k-cad">--</b></div><div><small>FTP</small><b class="k-ftp">--</b></div>' +
+      '<div><small>This interval</small><b class="k-int">--</b></div><div><small>On target · session</small><b class="k-comp">--</b></div><div><small>Lap points</small><b class="k-pts">--</b></div></div>' +
+      '<div class="acts"><button data-a="cheer">Cheer</button><button data-a="down" aria-label="Lower this rider\'s intensity">−5%</button><span class="k-mult">100%</span><button data-a="up" aria-label="Raise this rider\'s intensity">+5%</button><button data-a="mute">Mute</button><button data-a="detail" class="p">Details</button></div>';
+    card.querySelector("video").setAttribute("playsinline", "");
+    card.setAttribute("data-id", id);
+    $("grid").appendChild(card);
+    return card;
+  }
+  function drawSpark(cv, r, c) {
+    var ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
+    ctx.clearRect(0, 0, W, H);
+    var xs = r.log.slice(-90); if (xs.length < 2) return;
+    var max = Math.max.apply(null, xs.map(function (x) { return Math.max(x.w || 0, x.t || 0); }).concat([r.ftp * 1.2]));
+    var X = function (i) { return i / 89 * W; }, Y = function (v) { return H - 4 - v / max * (H - 8); };
+    ctx.strokeStyle = "#ea6a12"; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5; ctx.beginPath();
+    xs.forEach(function (x, i) { if (i) ctx.lineTo(X(i), Y(x.t)); else ctx.moveTo(X(i), Y(x.t)); }); ctx.stroke();
+    ctx.setLineDash([]); ctx.strokeStyle = "#3b82f6"; ctx.lineWidth = 2; ctx.beginPath();
+    xs.forEach(function (x, i) { if (i) ctx.lineTo(X(i), Y(x.w || 0)); else ctx.moveTo(X(i), Y(x.w || 0)); }); ctx.stroke();
+  }
+  function renderCoach() {
+    var now = Date.now(), c = current();
+    $("c-start").textContent = !session.steps || (!session.running && elapsedNow() === 0) ? "Start session" : session.running ? "Pause" : (c && c.done ? "Restart" : "Resume");
+    $("c-mult").textContent = session.mult + "%";
+    if (c && !c.done) {
+      $("c-iname").textContent = c.step.name + " · " + c.step.pct + "% FTP"; $("c-count").textContent = clock(c.remaining);
+      $("c-next").textContent = c.next ? "Next · " + c.next.name + " · " + clock(c.next.dur) + " · " + c.next.pct + "% FTP" : "Last interval";
+    } else if (c && c.done) { $("c-iname").textContent = "Session complete"; $("c-count").textContent = "0:00"; $("c-next").textContent = "Open a rider's details for the debrief."; }
+    else { $("c-iname").textContent = "Not started"; $("c-count").textContent = "--:--"; $("c-next").textContent = "Pick a workout, share the link, then start."; }
+    if (c) renderProfile($("c-profile"), c);
+    var ids = Object.keys(riders).filter(function (id) { return now - riders[id].at < 60000 || rtc.peers[id]; });
+    var counts = { on: 0, under: 0, over: 0, none: 0, easy: 0 }, comps = [], hot = [];
+    ids.forEach(function (id) {
+      var r = riders[id], card = ensureCard(id), isStale = now - (r.at || 0) > 5000;
+      var t = c && c.step ? targetFor(r, c.step) : null, a = avg((r.hist || []).slice(-3));
+      var ratio = a != null && t ? a / t : null;
+      var st = c && c.step ? statusOf(ratio, c.step.pct, isStale || r.w == null) : (isStale ? "none" : "easy");
+      var hrHigh = r.maxhr && r.hr && r.hr >= 0.95 * r.maxhr;
+      counts[st]++;
+      var s = r.log && r.log.length ? riderStats(r) : null;
+      if (s && s.comp != null) comps.push(s.comp);
+      if (hrHigh) hot.push(r.name + " · heart rate " + r.hr + " (" + Math.round(r.hr / r.maxhr * 100) + "% max)");
+      else if (st === "under" && c && c.step) hot.push(r.name + " · " + Math.round(ratio * 100) + "% of target");
+      else if (st === "none" && c && session.running) hot.push(r.name + " · no power data");
+      card.className = "rc " + (hrHigh ? "hr" : st) + (card.classList.contains("cam") ? " cam" : "") + (selected === id ? " sel" : "");
+      card.style.order = String((hrHigh ? 0 : { none: 1, under: 2, over: 3, on: 4, easy: 5 }[st]) * 100 + (r.name || "").charCodeAt(0) % 100);
+      card.querySelector(".nm").textContent = r.name;
+      card.querySelector(".avatar").textContent = initials(r.name);
+      card.querySelector(".chip").textContent = hrHigh ? "HR high" : { on: "On target", under: "Under", over: "Over", none: "No data", easy: "Easy" }[st];
+      card.querySelector(".pct").textContent = ratio == null ? "--" : Math.round(ratio * 100) + "%";
+      card.querySelector(".wt").textContent = (r.w == null ? "--" : r.w) + (t ? " / " + Math.round(t) : "") + " W";
+      var hz = hrZone(r.hr, r.maxhr);
+      card.querySelector(".k-hr").textContent = r.hr ? r.hr + (hz ? " · Z" + hz : "") : "--";
+      card.querySelector(".k-cad").textContent = r.cad == null ? "--" : r.cad + " rpm";
+      card.querySelector(".k-ftp").textContent = r.ftp + " W";
+      var itab = c && c.step && r.log ? r.log.filter(function (x) { return x.i === c.i; }) : [];
+      var iavg = itab.length ? avg(itab.map(function (x) { return x.w || 0; })) : null, it = itab.length ? avg(itab.map(function (x) { return x.t; })) : null;
+      card.querySelector(".k-int").textContent = iavg != null && it ? Math.round(iavg) + " W · " + Math.round(iavg / it * 100) + "%" : "--";
+      card.querySelector(".k-comp").textContent = s && s.comp != null ? s.comp + "%" : "--";
+      card.querySelector(".k-pts").textContent = Math.round(r.pts || 0) + (r.streak >= 30 ? " · streak" : "");
+      card.querySelector(".k-mult").textContent = (r.mult || 100) + "%";
+      drawSpark(card.querySelector(".spark"), r, c);
+    });
+    Object.keys(riders).forEach(function (id) { if (ids.indexOf(id) < 0) { var el = $("rc-" + id); if (el) el.remove(); } });
+    $("grid-empty").hidden = ids.length > 0;
+    var easy = c && c.step && c.step.pct < 75;
+    $("g-riders").textContent = ids.length;
+    $("g-on").textContent = easy ? "easy" : counts.on + " / " + ids.length;
+    $("g-comp").textContent = comps.length ? Math.round(avg(comps)) + "%" : "--";
+    $("g-alerts").innerHTML = hot.length ? hot.slice(0, 4).map(function (h) { return "<li>" + esc(h) + "</li>"; }).join("") : "<li class=\"muted\">Nothing to flag</li>";
+    if (selected) renderDetail();
+  }
+  function renderDetail() {
+    var r = riders[selected];
+    if (!r) { closeDetail(); return; }
+    $("d-name").textContent = r.name;
+    $("d-meta").textContent = "FTP " + r.ftp + " W" + (r.maxhr ? " · max HR " + r.maxhr : "") + " · intensity " + (r.mult || 100) + "%";
+    var s = r.log.length ? riderStats(r) : null;
+    var kv = [["Time", s ? clock(s.secs) : "--"], ["Avg power", s && s.avgW != null ? s.avgW + " W" : "--"], ["Normalized", s && s.np ? s.np + " W" : "--"],
+      ["Work", s ? s.kj + " kJ" : "--"], ["On target", s && s.comp != null ? s.comp + "%" : "--"], ["Avg HR", s && s.avgHr ? s.avgHr + " bpm" : "--"],
+      ["Max HR", s && s.maxHr ? s.maxHr + " bpm" : "--"], ["Avg cadence", s && s.avgCad ? s.avgCad + " rpm" : "--"]];
+    $("d-kv").innerHTML = kv.map(function (x) { return "<div><small>" + x[0] + "</small><b>" + x[1] + "</b></div>"; }).join("");
+    var z = s ? s.zones : [0, 0, 0, 0, 0, 0], zt = z.reduce(function (a, b) { return a + b; }, 0) || 1;
+    $("d-zones").innerHTML = z.map(function (n, i) { return n ? '<i style="flex:' + n + ";background:" + ZC[i] + '" title="' + ZN[i] + " " + Math.round(n / zt * 100) + '%"></i>' : ""; }).join("");
+    $("d-zl").textContent = z.map(function (n, i) { return n ? "Z" + (i + 1) + " " + Math.round(n / zt * 100) + "%" : null; }).filter(Boolean).join(" · ");
+    drawDetail($("d-chart"), r);
+    var rows = intervalTable(r);
+    $("d-table").innerHTML = "<tr><th>Interval</th><th>Target</th><th>Avg</th><th>% target</th><th>HR</th><th>Cad.</th></tr>" + rows.map(function (x) {
+      var cls = x.pct < 75 || x.r == null ? "" : x.r < 92 ? "under" : x.r > 108 ? "over" : "on";
+      return "<tr><td>" + esc(x.name) + "</td><td>" + x.t + " W</td><td>" + x.w + " W</td><td class=\"" + cls + "\">" + (x.r == null ? "--" : x.r + "%") + "</td><td>" + (x.hr || "--") + "</td><td>" + (x.cad || "--") + "</td></tr>";
+    }).join("");
+    $("d-tip").textContent = tipFor(r, s, rows);
+  }
+  function tipFor(r, s, rows) {
+    if (!s || !rows.length) return "Data appears as soon as the rider pedals during the session.";
+    var work = rows.filter(function (x) { return x.pct >= 75 && x.r != null; });
+    var last = work[work.length - 1];
+    if (r.maxhr && s.maxHr && s.maxHr >= 0.95 * r.maxhr) return "Heart rate reached " + Math.round(s.maxHr / r.maxhr * 100) + "% of max: check in, and consider −5%.";
+    if (last && last.r < 90) return "Below target on " + last.name + " (" + last.r + "%). The FTP may be set too high: try −5% for this rider.";
+    if (last && last.r > 110) return "Above target on " + last.name + " (" + last.r + "%). The FTP may be too low: suggest a test or +5%.";
+    if (s.avgCad && s.avgCad < 80) return "Low cadence (" + s.avgCad + " rpm on average): encourage a lighter gear, 85–95 rpm.";
+    if (s.comp != null && s.comp >= 85) return "Very steady (" + s.comp + "% on target). Good moment for a personal cheer.";
+    return "Steady so far. Watch the next work interval.";
+  }
+  function drawDetail(cv, r) {
+    var dpr = window.devicePixelRatio || 1, Wc = cv.clientWidth || 600, Hc = 200;
+    if (cv.width !== Wc * dpr) { cv.width = Wc * dpr; cv.height = Hc * dpr; }
+    var ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, Wc, Hc);
+    var tot = totalOf(session.steps || [{ dur: 60 }]), xs = r.log;
+    var max = Math.max(r.ftp * 1.5, Math.max.apply(null, xs.map(function (x) { return x.w || 0; }).concat([0])));
+    var X = function (e) { return 32 + e / tot * (Wc - 40); }, Y = function (v) { return Hc - 20 - v / max * (Hc - 30); };
+    ctx.fillStyle = "#93a3b8"; ctx.font = "11px sans-serif";
+    [0.5, 1, 1.5].forEach(function (f) { var y = Y(r.ftp * f); ctx.fillText(Math.round(r.ftp * f) + "", 0, y + 4); ctx.strokeStyle = "#1d2b40"; ctx.beginPath(); ctx.moveTo(32, y); ctx.lineTo(Wc - 8, y); ctx.stroke(); });
+    var e0 = 0;
+    (session.steps || []).forEach(function (s) { // target blocks
+      var t = s.pct / 100 * r.ftp * session.mult / 100 * (r.mult || 100) / 100;
+      ctx.fillStyle = ZC[zoneIdx(s.pct)] + "33"; ctx.fillRect(X(e0), Y(t), X(e0 + s.dur) - X(e0), Hc - 20 - Y(t)); e0 += s.dur;
+    });
+    if (xs.length > 1) {
+      ctx.strokeStyle = "#f3f6fa"; ctx.lineWidth = 1.5; ctx.beginPath();
+      xs.forEach(function (x, i) { var px = X(x.e), py = Y(x.w || 0); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }); ctx.stroke();
+      var hx = xs.filter(function (x) { return x.hr; });
+      if (hx.length > 1) {
+        var hmax = r.maxhr || 200;
+        ctx.strokeStyle = "#e03b3b"; ctx.lineWidth = 1.2; ctx.beginPath();
+        hx.forEach(function (x, i) { var px = X(x.e), py = Hc - 20 - x.hr / hmax * (Hc - 30); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }); ctx.stroke();
+      }
+    }
+    ctx.fillStyle = "#93a3b8"; ctx.fillText("power (white) · target (blocks) · heart rate (red)", 32, Hc - 4);
+  }
+  function openDetail(id) { selected = id; $("detail").hidden = false; renderDetail(); }
+  function closeDetail() { selected = null; $("detail").hidden = true; }
+
+  function coachBroadcast() {
+    send("video", { live: !!rtc.local, cam: rtc.camOn, cid: me.id });
+    if (!session.steps) return;
+    var e = elapsedNow();
+    if (session.running && e >= totalOf(session.steps)) { session.elapsed = totalOf(session.steps); session.running = false; }
+    send("state", { plan: session.plan, elapsed: elapsedNow(), running: session.running, mult: session.mult, coach: me.name, live: !!rtc.local, cam: rtc.camOn, cid: me.id });
+  }
+  function initCoach() {
+    var sel = $("c-plan");
+    sel.innerHTML = Object.keys(PLANS).map(function (k) { return '<option value="' + k + '">' + PLANS[k].name + "</option>"; }).join("");
+    function load(k) { session.plan = k; session.steps = steps(k); session.elapsed = 0; delete $("c-profile").dataset.plan; Object.keys(riders).forEach(function (id) { riders[id].log = []; }); }
+    $("c-start").onclick = function () {
+      var c = current();
+      if (!session.steps || (c && c.done)) { load(sel.value); session.running = true; session.startLocal = Date.now(); }
+      else if (session.running) { session.elapsed = elapsedNow(); session.running = false; }
+      else { session.running = true; session.startLocal = Date.now(); }
+      coachBroadcast();
+    };
+    sel.onchange = function () { if (!session.running) { load(sel.value); coachBroadcast(); } };
+    function shift(sec) { if (!session.steps) return; session.elapsed = Math.max(0, elapsedNow() + sec); session.startLocal = Date.now(); coachBroadcast(); }
+    $("c-add").onclick = function () { shift(-30); };
+    $("c-skip").onclick = function () { var c = current(); if (c && !c.done) shift(c.remaining); };
+    $("c-down").onclick = function () { session.mult = Math.max(70, session.mult - 5); coachBroadcast(); };
+    $("c-up").onclick = function () { session.mult = Math.min(130, session.mult + 5); coachBroadcast(); };
+    $("c-send").onclick = function () { var t = $("c-text").value.trim(); if (!t) return; send("msg", { text: t, from: me.name || "Coach" }); toast("Sent to everyone: " + t); $("c-text").value = ""; };
+    $("cam-go").onclick = coachStartMedia;
+    $("t-cam").onclick = function () { coachToggle("video"); };
+    $("t-mic").onclick = function () { coachToggle("audio"); };
+    $("grid").onclick = function (ev) {
+      var b = ev.target.closest("button"), card = ev.target.closest(".rc"); if (!card) return;
+      var id = card.getAttribute("data-id"), r = riders[id]; if (!r) return;
+      var a = b ? b.getAttribute("data-a") : "detail";
+      if (a === "cheer") { send("cheer", { to: id, from: me.name || "Coach" }); toast("Cheer sent to " + r.name); }
+      else if (a === "down" || a === "up") { r.mult = Math.max(70, Math.min(130, (r.mult || 100) + (a === "up" ? 5 : -5))); send("adj", { to: id, mult: r.mult }); toast(r.name + "'s intensity: " + r.mult + "%"); }
+      else if (a === "mute") { var au = card.querySelector("audio"); au.muted = !au.muted; b.textContent = au.muted ? "Unmute" : "Mute"; }
+      else if (a === "detail") openDetail(id);
+    };
+    $("d-close").onclick = closeDetail;
+    $("d-send").onclick = function () { var t = $("d-text").value.trim(); if (!t || !selected) return; send("msg", { to: selected, text: t, from: me.name || "Coach" }); toast("Sent to " + riders[selected].name + ": " + t); $("d-text").value = ""; };
+    $("d-cheer").onclick = function () { if (selected) { send("cheer", { to: selected, from: me.name || "Coach" }); toast("Cheer sent"); } };
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && selected) closeDetail(); });
+    coachMediaUi();
+  }
+
+  // ---------- shared: workout profile ----------
+  function renderProfile(el, c) {
+    var st = session.steps;
     if (!st) { el.innerHTML = ""; return; }
     var tot = totalOf(st);
     if (el.dataset.plan !== session.plan) {
       el.dataset.plan = session.plan;
       el.innerHTML = st.map(function (s) {
-        return '<i style="flex:' + s.dur + ";height:" + Math.min(100, Math.max(18, (s.pct - 30) / 0.9)) + "%;background:" + zoneColor(s.pct) + '"></i>';
-      }).join("") + '<b id="cursor"></b>';
+        return '<i style="flex:' + s.dur + ";height:" + Math.min(100, Math.max(18, (s.pct - 30) / 0.9)) + "%;background:" + ZC[zoneIdx(s.pct)] + '"></i>';
+      }).join("") + '<b class="cursor"></b>';
     }
-    $("cursor").style.left = Math.min(100, c.elapsed / tot * 100) + "%";
-    $("t-done").textContent = clock(Math.min(c.elapsed, tot));
-    $("t-left").textContent = clock(Math.max(0, tot - c.elapsed));
-  }
-
-  // ---------- render: athlete ----------
-  function renderAthlete() {
-    var now = Date.now();
-    var w = stale(live.wAt) ? null : live.w, cad = stale(live.cadAt) ? null : live.cad, bpm = stale(live.bpmAt) ? null : live.bpm;
-    var c = current();
-    var coachGone = !session.coachAt || now - session.coachAt > 6000;
-    $("wait").hidden = !!(c && !coachGone);
-    $("main").hidden = !(c && !coachGone);
-    $("w").textContent = w == null ? "--" : w;
-    $("cad").textContent = cad == null ? "--" : cad;
-    $("bpm").textContent = bpm == null ? "--" : bpm;
-    $("bal").textContent = live.balance ? "L " + live.balance.left + " / R " + live.balance.right : "";
-    if (c) {
-      if (c.done) {
-        $("iname").textContent = "Session complete"; $("count").textContent = "0:00"; $("target").textContent = "--";
-        $("next").textContent = "Great work!"; $("state").textContent = "Done"; $("state").className = "state on";
-      } else {
-        $("iname").textContent = c.step.name + " · " + c.step.pct + "% FTP";
-        $("count").textContent = clock(c.remaining);
-        $("target").textContent = c.target;
-        $("next").textContent = c.next ? "Next: " + c.next.name + " · " + clock(c.next.dur) + " · " + Math.round(c.next.pct / 100 * me.ftp * session.mult / 100 * myMult / 100) + " W" : "Last interval";
-        var ratio = w == null ? null : w / c.target;
-        var st = statusOf(ratio, c.step.pct, w == null);
-        var label = { on: "On target", under: "Push +" + Math.max(1, Math.round(c.target - w)) + " W", over: "Ease off −" + Math.max(1, Math.round(w - c.target)) + " W", easy: "Easy, recover", none: "No power data" }[st];
-        $("state").textContent = label; $("state").className = "state " + st;
-        $("bar").style.width = (w == null ? 0 : Math.min(100, w / (c.target * 1.5) * 100)) + "%";
-        $("bar").className = "fill " + st;
-        // ERG: the trainer follows the target
-        if (ergOn && power && power.control && c.target && c.target !== lastErgTarget && session.running) {
-          lastErgTarget = c.target; power.setErg(c.target);
-        }
-      }
-      if (session.running === false && !c.done) $("state").textContent = "Paused by the coach";
-      $("coach-name").textContent = "with " + (session.coachName || "Coach");
-      renderProfile(c);
-      // board
-      var rows = Object.keys(riders).filter(function (id) { return now - riders[id].at < 15000; }).map(function (id) {
-        var r = riders[id], a = avg3(r), t = c.targetOf(r.ftp);
-        return { name: r.name, pct: a != null && t ? a / t : null, you: false };
-      });
-      var myT = c.target ? c.target : null;
-      rows.push({ name: (me.name || "You") + " (you)", pct: w != null && myT ? w / myT : null, you: true });
-      rows.sort(function (a, b) { return (b.pct || 0) - (a.pct || 0); });
-      $("board").innerHTML = rows.map(function (r, i) {
-        var p = r.pct == null ? "--" : Math.round(r.pct * 100) + "%";
-        var cls = r.pct == null ? "" : r.pct < 0.9 ? "under" : r.pct > 1.08 ? "over" : "on";
-        return '<li class="' + (r.you ? "you" : "") + '"><span class="rk">' + (i + 1) + "</span><span class=\"nm\">" + esc(r.name) + '</span><span class="pc ' + cls + '">' + p + "</span></li>";
-      }).join("");
-      $("count-riders").textContent = rows.length + (rows.length > 1 ? " riders" : " rider");
-    }
-    $("mymult").textContent = myMult + "%";
-  }
-
-  // ---------- render: coach ----------
-  function renderCoach() {
-    var now = Date.now(), c = current();
-    var started = !!session.steps;
-    $("c-start").textContent = !started || (!session.running && sessionElapsed() === 0) ? "Start session" : session.running ? "Pause" : (c && c.done ? "Restart" : "Resume");
-    $("c-mult").textContent = session.mult + "%";
-    if (c && !c.done) {
-      $("c-iname").textContent = c.step.name + " · " + c.step.pct + "% FTP";
-      $("c-count").textContent = clock(c.remaining);
-      $("c-next").textContent = c.next ? "Next: " + c.next.name + " · " + clock(c.next.dur) : "Last interval";
-    } else if (c && c.done) {
-      $("c-iname").textContent = "Session complete"; $("c-count").textContent = "0:00"; $("c-next").textContent = "";
-    } else {
-      $("c-iname").textContent = "Not started"; $("c-count").textContent = "--:--"; $("c-next").textContent = "Pick a workout, share the link, then start.";
-    }
-    if (c) renderProfile(c);
-    var ids = Object.keys(riders).filter(function (id) { return now - riders[id].at < 20000; });
-    var order = { none: 0, under: 1, over: 2, on: 3, easy: 4 };
-    var counts = { on: 0, under: 0, over: 0, none: 0, easy: 0 };
-    var cards = ids.map(function (id) {
-      var r = riders[id], isStale = now - r.at > 5000, a = avg3(r), t = c && c.step ? c.targetOf(r.ftp) : null;
-      var ratio = a != null && t ? a / t : null;
-      var st = c && c.step ? statusOf(ratio, c.step.pct, isStale || r.w == null) : (isStale ? "none" : "easy");
-      var hrHigh = r.maxhr && r.hr && r.hr >= 0.95 * r.maxhr;
-      counts[st]++;
-      return { id: id, r: r, st: st, ratio: ratio, t: t, hrHigh: hrHigh };
-    });
-    cards.sort(function (a, b) { return (a.hrHigh ? -1 : 0) - (b.hrHigh ? -1 : 0) || order[a.st] - order[b.st] || a.r.name.localeCompare(b.r.name); });
-    $("c-riders").textContent = ids.length + (ids.length === 1 ? " rider" : " riders");
-    $("c-sum").textContent = c && c.step && c.step.pct < 75 ? "easy interval" : counts.on + " on target · " + counts.under + " under · " + counts.over + " over · " + counts.none + " no data";
-    $("grid").innerHTML = cards.length ? cards.map(function (x) {
-      var r = x.r;
-      var chip = x.hrHigh ? "HR " + r.hr + " (≥95% max)" : { on: "On target", under: "Under", over: "Over", none: "No data", easy: "Easy" }[x.st];
-      var spark = r.hist.slice(-20).map(function (v) {
-        var h = x.t ? Math.max(8, Math.min(100, (v / (x.t * 1.4)) * 100)) : Math.min(100, v / (r.ftp * 1.4) * 100);
-        return '<i style="height:' + h + '%"></i>';
-      }).join("");
-      return '<div class="rc ' + (x.hrHigh ? "hr" : x.st) + '"><div class="rh"><b>' + esc(r.name) + '</b><span class="chip">' + esc(chip) + "</span></div>" +
-        '<div class="rp">' + (x.ratio == null ? "--" : Math.round(x.ratio * 100) + "%") + "<small>" + (r.w == null ? "--" : r.w) + (x.t ? " / " + Math.round(x.t) : "") + " W</small></div>" +
-        '<div class="spark">' + spark + "</div>" +
-        '<div class="rm"><span>♥ ' + (r.hr || "--") + "</span><span>" + (r.cad == null ? "--" : r.cad) + " rpm</span><span>FTP " + r.ftp + "</span></div>" +
-        '<button data-cheer="' + esc(x.id) + '">Cheer ' + esc(r.name) + "</button></div>";
-    }).join("") : '<p class="empty">No riders yet. Send them the room link below. They appear here as soon as they join.</p>';
-  }
-
-  // ---------- coach actions ----------
-  function coachBroadcast() {
-    if (transport) transport.send("video", { live: rtc.live, cid: me.id }); // also before the workout starts
-    if (!transport || !session.steps) return;
-    var e = sessionElapsed();
-    if (session.running && e >= totalOf(session.steps)) { session.elapsed = totalOf(session.steps); session.running = false; }
-    transport.send("state", { plan: session.plan, elapsed: sessionElapsed(), running: session.running, mult: session.mult, coach: me.name, live: rtc.live, cid: me.id });
-  }
-  function initCoach() {
-    var sel = $("c-plan");
-    sel.innerHTML = Object.keys(PLANS).map(function (k) { return '<option value="' + k + '">' + PLANS[k].name + "</option>"; }).join("");
-    $("c-start").onclick = function () {
-      var c = current();
-      if (!session.steps || (c && c.done)) {
-        session.plan = sel.value; session.steps = steps(sel.value); session.elapsed = 0; session.running = true; session.startLocal = Date.now();
-        delete $("profile").dataset.plan;
-      } else if (session.running) { session.elapsed = sessionElapsed(); session.running = false; }
-      else { session.running = true; session.startLocal = Date.now(); }
-      coachBroadcast();
-    };
-    sel.onchange = function () { if (!session.running) { session.plan = sel.value; session.steps = steps(sel.value); session.elapsed = 0; delete $("profile").dataset.plan; coachBroadcast(); } };
-    $("c-add").onclick = function () { shift(-30); };
-    $("c-skip").onclick = function () { var c = current(); if (c && !c.done) shift(c.remaining); };
-    $("c-down").onclick = function () { session.mult = Math.max(70, session.mult - 5); coachBroadcast(); };
-    $("c-up").onclick = function () { session.mult = Math.min(130, session.mult + 5); coachBroadcast(); };
-    $("c-send").onclick = function () {
-      var t = $("c-text").value.trim(); if (!t) return;
-      transport.send("msg", { text: t, from: me.name || "Coach" }); showMessage("Sent: " + t); $("c-text").value = "";
-    };
-    $("grid").onclick = function (ev) {
-      var id = ev.target && ev.target.getAttribute("data-cheer");
-      if (id) { transport.send("cheer", { to: id, from: me.name || "Coach" }); showMessage("Cheer sent to " + (riders[id] ? riders[id].name : "rider")); }
-    };
-    function shift(sec) { // positive = move forward in the plan
-      if (!session.steps) return;
-      session.elapsed = Math.max(0, sessionElapsed() + sec); session.startLocal = Date.now();
-      coachBroadcast();
-    }
+    el.querySelector(".cursor").style.left = Math.min(100, c.elapsed / tot * 100) + "%";
+    var sfx = me.role === "coach" ? "-c" : "";
+    $("t-done" + sfx).textContent = clock(Math.min(c.elapsed, tot));
+    $("t-left" + sfx).textContent = clock(Math.max(0, tot - c.elapsed));
   }
 
   // ---------- join ----------
   function share() {
     var url = location.origin + location.pathname + "?room=" + room + (LOCAL ? "&local=1" : "");
-    $("share-url").textContent = url;
-    $("share-btn").onclick = function () {
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(function () { $("share-btn").textContent = "Copied"; }, function () { selectText($("share-url")); });
-      else selectText($("share-url"));
+    var sfx = me.role === "coach" ? "-c" : "";
+    $("share-url" + sfx).textContent = url;
+    $("share-btn" + sfx).onclick = function () {
+      var b = $("share-btn" + sfx);
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(function () { b.textContent = "Copied"; }, function () { selectText($("share-url" + sfx)); });
+      else selectText($("share-url" + sfx));
     };
   }
   function selectText(el) { var r = document.createRange(); r.selectNodeContents(el); var s = getSelection(); s.removeAllRanges(); s.addRange(r); }
@@ -557,30 +768,33 @@
     me.role = role;
     room = ($("j-room").value || room || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8) || Math.random().toString(36).slice(2, 6).toUpperCase();
     store("ll-name", me.name); store("ll-ftp", String(me.ftp)); store("ll-maxhr", String(me.maxhr || ""));
-    $("join").hidden = true;
+    $("join").hidden = true; $("top").hidden = false;
     $(role === "coach" ? "coach" : "athlete").hidden = false;
     $("room-code").textContent = room;
-    $("top").hidden = false;
+    document.body.classList.add(role === "coach" ? "is-coach" : "is-rider");
     history.replaceState(null, "", "?room=" + room + (role === "coach" ? "&role=coach" : "") + (LOCAL ? "&local=1" : "") + (SIM ? "&sim=1" : ""));
     transport = connect();
-    share();
-    initChat();
-    initVideo();
-    wakeLock();
+    share(); initChat(); wakeLock();
     if (role === "coach") {
       initCoach();
       setInterval(coachBroadcast, 1000);
       setInterval(renderCoach, 500);
     } else {
-      initSensors();
+      initSensors(); initRiderVideo();
       $("m-down").onclick = function () { myMult = Math.max(70, myMult - 5); lastErgTarget = null; };
       $("m-up").onclick = function () { myMult = Math.min(130, myMult + 5); lastErgTarget = null; };
+      [].forEach.call(document.querySelectorAll("[data-react]"), function (b) {
+        b.innerHTML = REACT[b.getAttribute("data-react")][1] + "<span>" + REACT[b.getAttribute("data-react")][0] + "</span>";
+        b.onclick = function () { var k = b.getAttribute("data-react"); send("react", { kind: k, from: me.name }); floatReact(k, "You"); };
+      });
+      $("cel").onclick = function () { $("cel").hidden = true; };
       setInterval(function () {
         if (SIM) simTick();
-        var w = stale(live.wAt) ? null : live.w;
-        transport.send("m", { id: me.id, name: me.name, ftp: me.ftp, maxhr: me.maxhr, w: w, hr: stale(live.bpmAt) ? null : live.bpm, cad: stale(live.cadAt) ? null : live.cad });
+        riderSecond();
+        send("m", { id: me.id, name: me.name, ftp: me.ftp, maxhr: me.maxhr, mult: myMult, pts: Math.round(game.pts), streak: game.streak,
+          w: stale(live.wAt) ? null : live.w, hr: stale(live.bpmAt) ? null : live.bpm, cad: stale(live.cadAt) ? null : live.cad });
       }, 1000);
-      setInterval(renderAthlete, 250);
+      setInterval(renderRider, 250);
     }
   }
 
@@ -592,7 +806,6 @@
   $("j-athlete").onclick = function () { start("athlete"); };
   $("j-coach").onclick = function () { start("coach"); };
   if (qs.get("role") === "coach") $("j-coach").classList.add("p");
-  if (!LOCAL && !SUPABASE_ANON_KEY) $("cfg").hidden = false;
   (function serverCheck() {
     var el = $("srv");
     if (LOCAL) { el.textContent = "Live server: local test mode"; return; }

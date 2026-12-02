@@ -117,6 +117,39 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
 .quick{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}.quick button{min-height:36px;font-size:13px;padding:0 10px}
 .share{word-break:break-all;font-size:13px;color:#c9d4e2;background:var(--card2);border-radius:10px;padding:8px 10px;margin:6px 0}
 
+/* rider v3: stage, strip, sheets */
+.r-left,.r-right{display:grid;gap:10px;align-content:start;min-width:0}
+@media(min-width:900px){.r-grid{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)!important}}
+.stage{position:relative;border-radius:18px;overflow:hidden;background:#000;aspect-ratio:16/9}
+.stage video{width:100%;height:100%;object-fit:cover;display:block}
+.o-top{position:absolute;left:10px;right:10px;top:10px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;z-index:2}
+.o-chip{background:rgba(7,16,26,.75);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.o-count{background:rgba(7,16,26,.75);border-radius:12px;padding:2px 10px;font-size:34px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1.15}
+.o-count:empty{display:none}
+.o-bot{position:absolute;left:10px;right:10px;bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;z-index:2}
+.o-w{background:rgba(7,16,26,.75);border-radius:12px;padding:2px 10px;font-weight:700}.o-w b{font-size:30px;font-weight:900;font-variant-numeric:tabular-nums}.o-w small{color:#c9d4e2;font-weight:700}
+.o-bot .state{display:inline-block;font-size:14px;padding:6px 12px}
+.o-status{position:absolute;right:10px;top:54px;z-index:2;font-size:11px;color:#c9d4e2;background:rgba(7,16,26,.6);border-radius:8px;padding:2px 8px}
+.o-status:empty{display:none}
+.tg.ptt.talking{background:#0f2a1c;border-color:var(--on);color:#86efac}
+.strip-head{display:flex;justify-content:space-between;align-items:center;margin-top:2px}
+.strip{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:4px}
+.pt{position:relative;flex:0 0 132px;aspect-ratio:4/3;border-radius:14px;overflow:hidden;background:#0f1b2a;border:2px solid #1d2b40;scroll-snap-align:start}
+.pt.you{border-color:#3b82f6}.pt.on{border-color:#1f6b45}.pt.under{border-color:#a8501a}.pt.over{border-color:#8a7410}
+.pt video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}.pt.cam video{display:block}.pt.cam .ini{display:none}
+.pt .ini{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;color:#07101a}
+.pt .rk{position:absolute;left:6px;top:6px;background:rgba(7,16,26,.8);border-radius:8px;padding:0 6px;font-size:12px;font-weight:800}
+.pt .pp{position:absolute;right:6px;top:6px;background:rgba(7,16,26,.8);border-radius:8px;padding:0 6px;font-size:12px;font-weight:900;color:#fbbf8a}
+.pt .nm{position:absolute;left:6px;bottom:6px;right:52px;background:rgba(7,16,26,.8);border-radius:8px;padding:0 6px;font-size:12px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pt .pc{position:absolute;right:6px;bottom:6px;background:rgba(7,16,26,.8);border-radius:8px;padding:0 6px;font-size:12px;font-weight:900}
+.pt .mv{font-size:9px;margin-left:2px}.pt .mv.up{color:#6ee7a0}.pt .mv.down{color:#f5a05c}
+.fab{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));z-index:15;background:var(--acc);border-color:var(--acc);color:#07101a;font-weight:800;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.badge{display:inline-block;min-width:20px;border-radius:999px;background:#07101a;color:#fbbf8a;font-size:12px;padding:0 6px;margin-left:4px}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:18;max-height:75vh;overflow:auto;background:#0b1622;border-top:1px solid var(--line);border-radius:20px 20px 0 0;padding:16px max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));box-shadow:0 -20px 60px rgba(0,0,0,.6)}
+@media(min-width:900px){.sheet{left:auto;top:0;width:400px;max-height:none;border-radius:0;border-left:1px solid var(--line);border-top:0}}
+.sheet .chat{max-height:40vh}
+.sdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--none);margin-left:4px}.sdot.ok{background:var(--on)}.sdot.part{background:var(--over)}
+.rc.talking .mici svg{stroke:#86efac;background:#0f2a1c}.rc.talking{box-shadow:0 0 0 3px rgba(34,165,91,.6)}.rc.talking .chip{background:#0f2a1c;color:#86efac}
 /* ================= COACH ================= */
 .c-grid{display:grid;gap:12px}
 @media(min-width:1100px){.c-grid{grid-template-columns:300px minmax(0,1fr)}}
@@ -189,14 +222,34 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
   <div class="logo">live<span>lap</span></div>
   <span class="pill" id="conn">Connecting…</span>
   <span class="small muted">Room <b id="room-code"></b></span>
+  <button id="gear" hidden style="margin-left:auto">Sensors <span class="sdot" id="gear-dot"></span></button>
 </header>
 
 <!-- ================= RIDER ================= -->
 <section id="athlete" hidden>
   <div class="r-grid">
-    <div style="display:grid;gap:12px;align-content:start;min-width:0">
+    <div class="r-left">
+      <!-- stage: coach video with the essentials on top -->
+      <div class="stage" id="vid-wrap">
+        <video id="cam-coach" playsinline autoplay muted></video>
+        <div id="vid-off">The coach's camera is off</div>
+        <div class="o-top"><span class="o-chip" id="o-iname">Waiting for the coach</span><span class="o-count" id="o-count"></span></div>
+        <div class="o-bot"><span class="o-w"><b id="o-w">--</b> W <small>/ <span id="o-target">--</span></small></span><span class="state" id="o-state" hidden>--</span></div>
+        <div class="fx" id="fx-r"></div>
+        <span class="o-status" id="video-status"></span>
+      </div>
+      <div class="vbar">
+        <button class="tg" id="v-watch"></button><button class="tg" id="v-sound"></button>
+        <button class="tg" id="v-cam"></button><button class="tg ptt" id="v-mic"></button>
+      </div>
+      <!-- riders strip, ranked by Lap points -->
+      <div class="strip-head"><span class="lab">Riders · Lap points</span><span class="small muted" id="r-riders"></span></div>
+      <div class="strip" id="strip" aria-label="Riders in the room"></div>
+      <div class="react"><button data-react="fire"></button><button data-react="clap"></button><button data-react="bolt"></button></div>
+    </div>
+    <div class="r-right">
       <div class="hero">
-        <div id="wait"><p class="lab">Waiting</p><p style="font-size:20px;margin:6px 0">Waiting for the coach to start. Connect your sensors meanwhile.</p></div>
+        <div id="wait"><p class="lab">Waiting</p><p style="font-size:20px;margin:6px 0">Waiting for the coach to start. Connect your sensors with the gear button meanwhile.</p></div>
         <div id="ride" hidden>
           <div class="top-line"><span class="lab" id="r-iname">--</span><span class="zone" id="r-zone">--</span></div>
           <div id="r-count">--:--</div>
@@ -227,41 +280,26 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
           <div class="small muted" id="r-bal"></div>
         </div>
       </div>
-      <div class="card">
-        <div class="row" style="justify-content:space-between"><span class="lab">Coach</span><span class="small muted" id="video-status"></span></div>
-        <div class="vid" id="vid-wrap" style="margin-top:8px">
-          <video id="cam-coach" playsinline autoplay muted></video>
-          <video id="cam-me" playsinline autoplay muted hidden></video>
-          <div id="vid-off">The coach's camera is off</div>
-          <div class="fx" id="fx-r"></div>
-        </div>
-        <div class="vbar">
-          <button class="tg" id="v-watch"></button><button class="tg" id="v-sound"></button>
-          <button class="tg" id="v-cam"></button><button class="tg" id="v-mic"></button>
-        </div>
-        <div class="react" style="margin-top:8px"><button data-react="fire"></button><button data-react="clap"></button><button data-react="bolt"></button></div>
-      </div>
     </div>
-    <div style="display:grid;gap:12px;align-content:start;min-width:0">
-      <div class="card">
-        <div class="row" style="justify-content:space-between"><span class="lab">Leaderboard · Lap points</span><span class="small muted" id="r-riders"></span></div>
-        <ol id="board"></ol>
-      </div>
-      <div class="card">
-        <span class="lab">Chat</span>
-        <ul class="chat" id="chat-list"></ul>
-        <div class="quick"><button data-quick="Let's go!">Let's go!</button><button data-quick="Feeling strong">Feeling strong</button><button data-quick="This one hurts">This one hurts</button></div>
-        <div class="row" style="flex-wrap:nowrap"><input id="chat-text" maxlength="200" placeholder="Message the room" aria-label="Chat message"><button class="p" id="chat-send">Send</button></div>
-      </div>
-      <div class="card">
-        <span class="lab">My sensors</span>
-        <div class="sensor" id="s-pw"><div><b>Trainer or power meter</b><div class="st">Not connected</div></div><button id="c-pw">Connect</button></div>
-        <div class="sensor" id="s-hr"><div><b>Heart rate strap</b><div class="st">Not connected</div></div><button id="c-hr">Connect</button></div>
-        <div class="row" id="erg-row" hidden style="padding-top:8px"><input type="checkbox" id="erg" checked style="width:22px;min-height:22px"><label for="erg" style="margin:0;color:var(--ink)">ERG: my trainer follows the targets</label></div>
-        <div class="row" style="padding-top:8px;justify-content:space-between"><span class="small muted">My intensity</span><div class="row" style="flex-wrap:nowrap"><button id="m-down" aria-label="Lower my intensity">− 5%</button><b id="r-mult" style="min-width:52px;text-align:center">100%</b><button id="m-up" aria-label="Raise my intensity">+ 5%</button></div></div>
-      </div>
-      <div class="card"><span class="lab">Invite a friend</span><div class="share" id="share-url"></div><button id="share-btn">Copy link</button></div>
-    </div>
+  </div>
+
+  <!-- chat: pull-up drawer -->
+  <button class="fab" id="chat-btn" aria-haspopup="dialog">Chat <span class="badge" id="chat-n" hidden>0</span></button>
+  <div class="sheet" id="chat-sheet" hidden role="dialog" aria-label="Chat">
+    <div class="row" style="justify-content:space-between"><span class="lab">Chat</span><button id="chat-close">Close</button></div>
+    <ul class="chat" id="chat-list"></ul>
+    <div class="quick"><button data-quick="Let's go!">Let's go!</button><button data-quick="Feeling strong">Feeling strong</button><button data-quick="This one hurts">This one hurts</button></div>
+    <div class="row" style="flex-wrap:nowrap"><input id="chat-text" maxlength="200" placeholder="Message the room" aria-label="Chat message"><button class="p" id="chat-send">Send</button></div>
+  </div>
+
+  <!-- sensors and settings -->
+  <div class="sheet" id="set-sheet" hidden role="dialog" aria-label="Sensors and settings">
+    <div class="row" style="justify-content:space-between"><span class="lab">Sensors and settings</span><button id="set-close">Close</button></div>
+    <div class="sensor" id="s-pw"><div><b>Trainer or power meter</b><div class="st">Not connected</div></div><button id="c-pw">Connect</button></div>
+    <div class="sensor" id="s-hr"><div><b>Heart rate strap</b><div class="st">Not connected</div></div><button id="c-hr">Connect</button></div>
+    <div class="row" id="erg-row" hidden style="padding-top:8px"><input type="checkbox" id="erg" checked style="width:22px;min-height:22px"><label for="erg" style="margin:0;color:var(--ink)">ERG: my trainer follows the targets</label></div>
+    <div class="row" style="padding-top:8px;justify-content:space-between"><span class="small muted">My intensity</span><div class="row" style="flex-wrap:nowrap"><button id="m-down" aria-label="Lower my intensity">− 5%</button><b id="r-mult" style="min-width:52px;text-align:center">100%</b><button id="m-up" aria-label="Raise my intensity">+ 5%</button></div></div>
+    <div style="margin-top:12px"><span class="lab">Invite a friend</span><div class="share" id="share-url"></div><button id="share-btn">Copy link</button></div>
   </div>
   <div id="cel" hidden role="status"><div class="lab" id="cel-title"></div><div id="cel-pct">--</div><div class="small muted" id="cel-sub"></div></div>
 </section>

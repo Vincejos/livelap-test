@@ -137,7 +137,7 @@
         var r = riders[p.id] || (riders[p.id] = { hist: [], log: [] });
         r.name = String(p.name || "Rider").slice(0, 20); r.ftp = +p.ftp || 200; r.maxhr = +p.maxhr || 0; r.mult = +p.mult || 100;
         r.w = typeof p.w === "number" ? p.w : null; r.hr = typeof p.hr === "number" ? p.hr : null; r.cad = typeof p.cad === "number" ? p.cad : null;
-        r.pts = +p.pts || 0; r.streak = +p.streak || 0; r.at = Date.now();
+        r.pts = +p.pts || 0; r.streak = +p.streak || 0; r.cam = !!p.cam; r.at = Date.now();
         if (r.w != null) { r.hist.push(r.w); if (r.hist.length > 90) r.hist.shift(); }
         if (me.role === "coach") coachLog(p.id, r);
       },
@@ -149,7 +149,12 @@
         coachVideoInfo(p);
       },
       video: function (p) { if (p) coachVideoInfo(p); },
-      rtc: function (p) { if (p && p.to === me.id) { if (me.role === "coach") coachRtc(p); else riderRtc(p); } },
+      rtc: function (p) {
+        if (!p || p.to !== me.id) return;
+        if (p.type === "poffer" || p.type === "panswer") { if (me.role !== "coach") meshRtc(p); return; }
+        if (me.role === "coach") coachRtc(p); else riderRtc(p);
+      },
+      talk: function (p) { if (p && me.role === "coach") { var r = riders[p.id]; if (r) r.talking = !!p.on; var card = $("rc-" + p.id); if (card) card.classList.toggle("talking", !!p.on); } },
       msg: function (p) { if (p && p.text && (!p.to || p.to === me.id)) toast((p.to ? "Private · " : "") + String(p.from || "Coach").slice(0, 20) + ": " + String(p.text).slice(0, 140), "coach"); },
       chat: function (p) { if (p && p.text) addChat(p); },
       cheer: function (p) { if (p && p.to === me.id) { toast(String(p.from || "Coach").slice(0, 20) + " cheers you on!", "cheer"); floatReact("clap", String(p.from || "Coach")); vibrate([60, 40, 60]); } },
@@ -219,6 +224,18 @@
       return '<li class="' + (m.mine ? "me" : "") + (m.coach ? " coach" : "") + '"><b>' + esc(m.mine ? "You" : m.from) + (m.coach && !m.mine ? " · coach" : "") + "</b> " + esc(m.text) + "</li>";
     }).join("");
     list.scrollTop = list.scrollHeight;
+    if (me.role !== "coach" && p.id !== me.id && $("chat-sheet").hidden) {
+      unread++; $("chat-n").textContent = unread; $("chat-n").hidden = false;
+    }
+  }
+  var unread = 0;
+  function initSheets() {
+    $("chat-btn").onclick = function () { $("chat-sheet").hidden = false; $("set-sheet").hidden = true; unread = 0; $("chat-n").hidden = true; var l = $("chat-list"); l.scrollTop = l.scrollHeight; };
+    $("chat-close").onclick = function () { $("chat-sheet").hidden = true; };
+    $("gear").hidden = false;
+    $("gear").onclick = function () { $("set-sheet").hidden = !$("set-sheet").hidden; $("chat-sheet").hidden = true; };
+    $("set-close").onclick = function () { $("set-sheet").hidden = true; };
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") { $("chat-sheet").hidden = true; $("set-sheet").hidden = true; } });
   }
   function sendChat(text) {
     text = String(text || "").trim().slice(0, 200);
@@ -242,6 +259,8 @@
     var label = { connecting: "Connecting…", connected: "Connected", reconnecting: "Reconnecting…", disconnected: "Not connected" }[state] || state;
     el.querySelector(".st").textContent = label + (info && info.name ? " · " + info.name : "");
     el.className = "sensor " + state;
+    var ok = [$("s-pw"), $("s-hr")].filter(function (x) { return x.classList.contains("connected"); }).length;
+    $("gear-dot").className = "sdot" + (ok === 2 ? " ok" : ok === 1 ? " part" : "");
     if (kind === "power") $("erg-row").hidden = !(state === "connected" && info && info.erg);
   }
   function initSensors() {
@@ -403,43 +422,119 @@
     if (st === "connected") return;
     if (!rtc.pc || st === "failed" || st === "closed" || Date.now() - rtc.lastOffer > 12000) riderConnect();
   }
-  function riderMedia(kind) {
-    var key = kind === "video" ? "cam" : "mic";
-    if (rtc[key]) {
-      rtc[key].getTracks().forEach(function (t) { t.stop(); }); rtc[key] = null;
-      riderConnect(); return;
+  function riderCam() {
+    if (rtc.cam) {
+      rtc.cam.getTracks().forEach(function (t) { t.stop(); }); rtc.cam = null;
+      selfTile(); riderConnect(); meshReset(); return;
     }
     if (!RTC_OK) return;
-    var c = kind === "video" ? { video: { width: { ideal: 320 }, height: { ideal: 180 }, frameRate: { ideal: 15 } } } : { audio: { echoCancellation: true, noiseSuppression: true } };
-    $("video-status").textContent = kind === "video" ? "Allow the camera…" : "Allow the microphone…";
-    navigator.mediaDevices.getUserMedia(c).then(function (s) {
-      rtc[key] = s;
-      if (kind === "video") { var v = $("cam-me"); v.srcObject = s; v.play().catch(function () {}); }
-      if (!rtc.joined) rtc.joined = true;
-      riderConnect();
-    }, function (e) { $("video-status").textContent = (kind === "video" ? "Camera" : "Microphone") + " blocked (" + errName(e) + "). Allow it in the browser settings."; });
+    $("video-status").textContent = "Allow the camera…";
+    navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15 } } }).then(function (s) {
+      rtc.cam = s; if (!rtc.joined) { rtc.joined = true; rtc.sound = true; }
+      selfTile(); riderConnect(); meshReset();
+    }, function (e) { $("video-status").textContent = "Camera blocked (" + errName(e) + "). Allow it in the browser settings."; });
+  }
+  // Push-to-talk: the mic is sent to the coach muted, and opens only while the button is held.
+  var talking = false;
+  function setTalk(on) {
+    if (!rtc.mic) return;
+    talking = !!on;
+    rtc.mic.getAudioTracks().forEach(function (t) { t.enabled = talking; });
+    $("v-mic").classList.toggle("talking", talking);
+    send("talk", { id: me.id, on: talking });
+    riderMediaUi();
+  }
+  function riderMicSetup() {
+    if (rtc.mic || !RTC_OK) return;
+    $("video-status").textContent = "Allow the microphone…";
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (s) {
+      s.getAudioTracks().forEach(function (t) { t.enabled = false; });
+      rtc.mic = s; if (!rtc.joined) { rtc.joined = true; rtc.sound = true; }
+      riderConnect(); toast("Hold the Talk button to speak to the coach");
+    }, function (e) { $("video-status").textContent = "Microphone blocked (" + errName(e) + "). Allow it in the browser settings."; });
   }
   function riderMediaUi() {
     var st = rtc.pc ? rtc.pc.connectionState : "new";
     var connected = st === "connected";
-    $("cam-me").hidden = !rtc.cam;
-    $("vid-wrap").classList.toggle("on", rtc.joined && connected);
     $("vid-off").hidden = rtc.joined && connected && rtc.coachCam;
     $("vid-off").textContent = !RTC_OK ? "Video isn't supported in this browser" : !rtc.live ? "The coach's camera is off" : !rtc.joined ? "Tap Watch to see the coach" : !connected ? "Connecting to the coach…" : "The coach turned the camera off";
     setToggle($("v-watch"), rtc.joined, I.eye, I.eye, "Watching", "Watch");
     setToggle($("v-sound"), rtc.sound, I.sound, I.soundOff, "Sound on", "Sound off");
     setToggle($("v-cam"), !!rtc.cam, I.cam, I.camOff, "Camera on", "Camera off");
-    setToggle($("v-mic"), !!rtc.mic, I.mic, I.micOff, "Mic on", "Mic off");
+    setToggle($("v-mic"), talking, I.mic, I.micOff, talking ? "Talking…" : "Hold to talk", rtc.mic ? "Hold to talk" : "Enable talk");
+    $("v-mic").classList.toggle("talking", talking);
     $("v-watch").disabled = !rtc.live;
-    $("video-status").textContent = !rtc.live ? "Coach offline" : connected ? "Live" + (rtc.mic ? " · coach hears you" : "") : rtc.joined ? "Connecting…" : "Coach live";
+    $("video-status").textContent = !rtc.live ? "" : connected ? (talking ? "The coach hears you" : "") : rtc.joined ? "Connecting…" : "";
   }
   function initRiderVideo() {
-    $("v-watch").onclick = function () { if (!RTC_OK) return; rtc.joined = !rtc.joined; if (rtc.joined) { rtc.sound = true; } riderConnect(); };
+    $("v-watch").onclick = function () { if (!RTC_OK) return; rtc.joined = !rtc.joined; if (rtc.joined) { rtc.sound = true; } riderConnect(); meshReset(); };
     $("v-sound").onclick = function () { rtc.sound = !rtc.sound; var v = $("cam-coach"); v.muted = !rtc.sound; v.play().catch(function () {}); riderMediaUi(); };
-    $("v-cam").onclick = function () { riderMedia("video"); };
-    $("v-mic").onclick = function () { riderMedia("audio"); };
+    $("v-cam").onclick = riderCam;
+    var mic = $("v-mic");
+    mic.onclick = function () { if (!rtc.mic) riderMicSetup(); };
+    function down(e) { if (!rtc.mic) return; e.preventDefault(); setTalk(true); }
+    function up() { if (talking) setTalk(false); }
+    mic.addEventListener("pointerdown", down); mic.addEventListener("pointerup", up); mic.addEventListener("pointerleave", up); mic.addEventListener("pointercancel", up);
+    mic.addEventListener("keydown", function (e) { if ((e.key === " " || e.key === "Enter") && rtc.mic && !talking) { e.preventDefault(); setTalk(true); } });
+    mic.addEventListener("keyup", function (e) { if (e.key === " " || e.key === "Enter") up(); });
+    mic.addEventListener("contextmenu", function (e) { e.preventDefault(); });
     setInterval(riderTick, 2000);
+    setInterval(meshTick, 2000);
     riderMediaUi();
+  }
+
+  // ----- rider <-> rider thumbnails (direct, video only, only from riders with their camera on) -----
+  var MESH_MAX = 6;
+  var mesh = {}; // other rider id -> {pc, sig, at}
+  function meshSig(otherCam) { return (rtc.cam ? "1" : "0") + (otherCam ? "1" : "0"); }
+  function meshClose(id) { var m = mesh[id]; if (!m) return; try { m.pc.close(); } catch (x) {} delete mesh[id]; var t = $("pt-" + id); if (t) { t.classList.remove("cam"); t.querySelector("video").srcObject = null; } }
+  function meshReset() { Object.keys(mesh).forEach(meshClose); }
+  function meshTick() {
+    var now = Date.now();
+    var others = Object.keys(riders).filter(function (id) { return now - (riders[id].at || 0) < 10000; });
+    Object.keys(mesh).forEach(function (id) { if (others.indexOf(id) < 0 || !rtc.joined) meshClose(id); });
+    if (!rtc.joined || !RTC_OK) return;
+    others.slice(0, MESH_MAX).forEach(function (id) {
+      var r = riders[id], want = !!rtc.cam || !!r.cam, m = mesh[id];
+      if (!want) { if (m) meshClose(id); return; }
+      if (me.id > id) return; // the rider with the smaller id opens the connection
+      var sig = meshSig(r.cam), st = m ? m.pc.connectionState : "none";
+      if (m && m.sig === sig && (st === "connected" || now - m.at < 12000)) return;
+      meshOffer(id, sig);
+    });
+  }
+  function meshPc(id) {
+    var pc = new RTCPeerConnection(ICE);
+    pc.ontrack = function (ev) {
+      var t = tileFor(id); if (!t) return;
+      var v = t.querySelector("video"); v.srcObject = ev.streams && ev.streams[0] ? ev.streams[0] : new MediaStream([ev.track]); v.play().catch(function () {});
+      t.classList.add("cam");
+      ev.track.onmute = function () { t.classList.remove("cam"); }; ev.track.onunmute = function () { t.classList.add("cam"); };
+    };
+    pc.onconnectionstatechange = function () { if (pc.connectionState === "connected") capVideo(pc, 150000); if (pc.connectionState === "failed") meshClose(id); };
+    return pc;
+  }
+  function meshOffer(id, sig) {
+    meshClose(id);
+    var pc = meshPc(id); mesh[id] = { pc: pc, sig: sig, at: Date.now() };
+    if (rtc.cam) pc.addTrack(rtc.cam.getVideoTracks()[0], rtc.cam); else pc.addTransceiver("video", { direction: "recvonly" });
+    pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).then(function () { return gathered(pc); })
+      .then(function () { if (mesh[id] && mesh[id].pc === pc) rtcSend(id, "poffer", { desc: desc(pc) }); }).catch(function () {});
+  }
+  function meshRtc(p) {
+    if (!rtc.joined || !RTC_OK) return;
+    if (p.type === "poffer") {
+      meshClose(p.from);
+      var pc = meshPc(p.from); mesh[p.from] = { pc: pc, sig: "answer", at: Date.now() };
+      pc.setRemoteDescription(p.data.desc).then(function () {
+        var tr = pc.getTransceivers()[0];
+        if (tr && rtc.cam) { tr.direction = "sendrecv"; return tr.sender.replaceTrack(rtc.cam.getVideoTracks()[0]); }
+      }).then(function () { return pc.createAnswer(); }).then(function (a) { return pc.setLocalDescription(a); })
+        .then(function () { return gathered(pc); }).then(function () { rtcSend(p.from, "panswer", desc(pc)); }).catch(function () {});
+    } else if (p.type === "panswer") {
+      var m = mesh[p.from];
+      if (m && m.pc.signalingState === "have-local-offer") m.pc.setRemoteDescription(p.data).catch(function () {});
+    }
   }
 
   // =====================================================================
@@ -467,7 +562,7 @@
     $("r-tss").textContent = L.tss != null ? L.tss : "--";
     $("r-avg").textContent = game.ws.length ? Math.round(avg(game.ws)) : "--";
     $("r-bal").textContent = live.balance ? "L " + live.balance.left + " / R " + live.balance.right : "";
-    if (!c) return;
+    if (!c) { renderBoard(w, { step: null, target: null }); return; }
     var zi = c.step ? zoneIdx(c.step.pct) : 0;
     $("athlete").style.setProperty("--glow", ZC[zi]);
     if (c.done) {
@@ -493,6 +588,15 @@
       if (ergOn && power && power.control && c.target && c.target !== lastErgTarget && session.running) { lastErgTarget = c.target; power.setErg(c.target); }
     }
     $("r-coach").textContent = "with " + (session.coachName || "Coach");
+    // essentials on top of the coach video
+    if (c.done) { $("o-iname").textContent = "Session complete"; $("o-count").textContent = ""; $("o-state").hidden = true; }
+    else {
+      $("o-iname").textContent = c.step.name + " · " + c.step.pct + "%";
+      $("o-count").textContent = clock(c.remaining);
+      $("o-state").hidden = false; $("o-state").textContent = $("r-state").textContent; $("o-state").className = $("r-state").className;
+    }
+    $("o-w").textContent = w == null ? "--" : Math.round(w3() || w);
+    $("o-target").textContent = c.target || "--";
     renderProfile($("r-profile"), c, game.trace);
     renderBoard(w, c);
   }
@@ -503,20 +607,43 @@
     arc.setAttribute("class", "arc " + st);
   }
   var lastRanks = {};
+  function tileFor(id) {
+    var t = $("pt-" + id);
+    if (t) return t;
+    t = document.createElement("div"); t.className = "pt"; t.id = "pt-" + id;
+    t.innerHTML = '<video playsinline autoplay muted></video><span class="ini"></span><span class="rk"></span><span class="pp"></span><span class="nm"></span><span class="pc"></span>';
+    t.querySelector("video").setAttribute("playsinline", "");
+    $("strip").appendChild(t);
+    return t;
+  }
+  function selfTile() {
+    var t = tileFor("me"); t.classList.add("you");
+    var v = t.querySelector("video");
+    if (rtc.cam) { if (v.srcObject !== rtc.cam) { v.srcObject = rtc.cam; v.play().catch(function () {}); } t.classList.add("cam"); }
+    else { v.srcObject = null; t.classList.remove("cam"); }
+  }
   function renderBoard(w, c) {
     var now = Date.now();
     var rows = Object.keys(riders).filter(function (id) { return now - riders[id].at < 15000; }).map(function (id) {
       var r = riders[id], t = targetFor(r, c.step), a = avg(r.hist.slice(-3));
-      return { id: id, name: r.name, pct: a != null && t ? a / t : null, pts: r.pts || 0, streak: r.streak || 0 };
+      return { id: id, tile: id, name: r.name, pct: a != null && t ? a / t : null, pts: r.pts || 0, streak: r.streak || 0 };
     });
     var mine = w == null ? null : w3();
-    rows.push({ id: me.id, name: me.name || "You", you: true, pct: mine != null && c.target ? mine / c.target : null, pts: game.pts, streak: game.streak });
+    rows.push({ id: me.id, tile: "me", name: me.name || "You", you: true, pct: mine != null && c.target ? mine / c.target : null, pts: game.pts, streak: game.streak });
     rows.sort(function (a, b) { return b.pts - a.pts; });
-    $("board").innerHTML = rows.map(function (r, i) {
-      var prev = lastRanks[r.id], move = prev == null || prev === i ? "" : prev > i ? '<span class="up">▲</span>' : '<span class="down">▼</span>';
-      var cls = bandClass(r.pct, c.step ? c.step.pct : null);
-      return '<li class="' + (r.you ? "you" : "") + '"><span class="rk">' + (i + 1) + move + '</span><span class="av" style="background:' + ZC[(r.name.charCodeAt(0) || 0) % 6] + '">' + esc(initials(r.name)) + '</span><span class="nm">' + esc(r.name) + (r.you ? " (you)" : "") + (r.streak >= 30 ? ' <span class="flame">' + I.fire + "</span>" : "") + '</span><span class="pc ' + cls + '">' + (r.pct == null ? "--" : Math.round(r.pct * 100) + "%") + '</span><span class="pt">' + Math.round(r.pts) + "</span></li>";
-    }).join("");
+    var keep = {};
+    rows.forEach(function (r, i) {
+      var t = tileFor(r.tile); keep[t.id] = 1;
+      var prev = lastRanks[r.id], cls = bandClass(r.pct, c.step ? c.step.pct : null);
+      t.className = "pt" + (r.you ? " you" : "") + (cls ? " " + cls : "") + (t.classList.contains("cam") ? " cam" : "");
+      t.style.order = String(i);
+      var ini = t.querySelector(".ini"); ini.textContent = initials(r.name); ini.style.background = ZC[(r.name.charCodeAt(0) || 0) % 6];
+      t.querySelector(".rk").innerHTML = (i + 1) + (prev == null || prev === i ? "" : prev > i ? '<span class="mv up">▲</span>' : '<span class="mv down">▼</span>');
+      t.querySelector(".pp").textContent = Math.round(r.pts);
+      t.querySelector(".nm").textContent = r.you ? "You" : r.name;
+      var pc = t.querySelector(".pc"); pc.textContent = r.pct == null ? "--" : Math.round(r.pct * 100) + "%"; pc.className = "pc " + cls;
+    });
+    [].forEach.call($("strip").children, function (t) { if (!keep[t.id]) { var id = t.id.slice(3); meshClose(id); t.remove(); } });
     lastRanks = {}; rows.forEach(function (r, i) { lastRanks[r.id] = i; });
     $("r-riders").textContent = rows.length + (rows.length > 1 ? " riders" : " rider");
   }
@@ -659,11 +786,12 @@
       if (hrHigh) hot.push(r.name + " · heart rate " + r.hr + " (" + Math.round(r.hr / r.maxhr * 100) + "% max)");
       else if (st === "under" && c && c.step) hot.push(r.name + " · " + Math.round(ratio * 100) + "% of target");
       else if (st === "none" && c && session.running) hot.push(r.name + " · no power data");
-      card.className = "rc " + (hrHigh ? "hr" : st) + (card.classList.contains("cam") ? " cam" : "") + (selected === id ? " sel" : "");
+      card.className = "rc " + (hrHigh ? "hr" : st) + (card.classList.contains("cam") ? " cam" : "") + (selected === id ? " sel" : "") + (r.talking ? " talking" : "");
+      card.querySelector(".chip").dataset.talk = r.talking ? "1" : "";
       card.style.order = String((hrHigh ? 0 : { none: 1, under: 2, over: 3, on: 4, easy: 5, settle: 5 }[st]) * 100 + (r.name || "").charCodeAt(0) % 100);
       card.querySelector(".nm").textContent = r.name;
       card.querySelector(".avatar").textContent = initials(r.name);
-      card.querySelector(".chip").textContent = hrHigh ? "HR high" : { on: "On target", under: "Under", over: "Over", none: "No data", easy: "Easy", settle: "Settling in" }[st];
+      card.querySelector(".chip").textContent = r.talking ? "Talking" : hrHigh ? "HR high" : { on: "On target", under: "Under", over: "Over", none: "No data", easy: "Easy", settle: "Settling in" }[st];
       card.querySelector(".pct").textContent = ratio == null ? "--" : Math.round(ratio * 100) + "%";
       card.querySelector(".wt").textContent = (r.w == null ? "--" : r.w) + (t ? " / " + Math.round(t) : "") + " W";
       var hz = hrZone(r.hr, r.maxhr);
@@ -880,7 +1008,8 @@
       setInterval(coachBroadcast, 1000);
       setInterval(renderCoach, 500);
     } else {
-      initSensors(); initRiderVideo();
+      initSensors(); initRiderVideo(); initSheets(); selfTile();
+      if (!(window.LivelapBLE && window.LivelapBLE.available()) && !SIM) $("set-sheet").hidden = true; else if (!SIM) $("set-sheet").hidden = false;
       $("m-down").onclick = function () { myMult = Math.max(70, myMult - 5); lastErgTarget = null; };
       $("m-up").onclick = function () { myMult = Math.min(130, myMult + 5); lastErgTarget = null; };
       [].forEach.call(document.querySelectorAll("[data-react]"), function (b) {
@@ -891,7 +1020,7 @@
       setInterval(function () {
         if (SIM) simTick();
         riderSecond();
-        send("m", { id: me.id, name: me.name, ftp: me.ftp, maxhr: me.maxhr, mult: myMult, pts: Math.round(game.pts), streak: game.streak,
+        send("m", { id: me.id, name: me.name, ftp: me.ftp, maxhr: me.maxhr, mult: myMult, pts: Math.round(game.pts), streak: game.streak, cam: !!rtc.cam,
           w: stale(live.wAt) ? null : live.w, hr: stale(live.bpmAt) ? null : live.bpm, cad: stale(live.cadAt) ? null : live.cad });
       }, 1000);
       setInterval(renderRider, 250);

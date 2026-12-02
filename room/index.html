@@ -79,7 +79,8 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
 .chat li{background:var(--card2);border-radius:10px;padding:6px 10px;font-size:15px;word-wrap:break-word}
 .chat li b{font-size:13px;color:#c9d4e2}.chat li.coach{border:1px solid var(--acc)}.chat li.me{background:#1c2b42}
 .quick{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}.quick button{min-height:36px;font-size:13px;padding:0 10px}
-.btn-link{display:flex;align-items:center;justify-content:center;min-height:48px;margin-top:8px;border-radius:12px;background:var(--acc);color:#07101a;font-weight:700;text-decoration:none}
+.vbox{position:relative;margin-top:8px}.vbox video{display:block;width:100%;aspect-ratio:16/9;background:#000;border-radius:14px;object-fit:cover}
+.vbox .over{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
 .dot-new{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--acc);margin-left:6px}
 
 .ok-t{color:#6ee7a0;font-weight:700}.warn-t{color:#f5a05c;font-weight:700}
@@ -143,10 +144,9 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
     </div>
     <div style="display:grid;gap:12px;align-content:start">
       <div class="card">
-        <span class="lab">Coach video</span>
-        <p class="small muted" id="video-wait" style="margin:6px 0 0">The coach hasn't shared a video call yet.</p>
-        <a class="btn-link" id="video-open" href="#" target="_blank" rel="noopener" hidden>Open the video call</a>
-        <p class="small muted" style="margin:6px 0 0">Tip: open the call on a second screen (laptop, tablet, TV) and keep this page on your phone for the sensors.</p>
+        <div class="row" style="justify-content:space-between"><span class="lab">Coach video</span><span class="small muted" id="video-status">The coach's camera is off.</span></div>
+        <div class="vbox"><video id="cam-coach" playsinline autoplay muted hidden></video><button id="video-sound" class="p over" hidden>Tap for sound</button></div>
+        <div class="row" style="margin-top:8px"><button class="p" id="video-join" hidden style="flex:1">Watch the coach</button><button id="video-mic" hidden style="flex:1">Talk to the coach</button></div>
       </div>
       <div class="card">
         <div class="row" style="justify-content:space-between"><span class="lab">Room · % of target</span><span class="small muted" id="count-riders"></span></div>
@@ -194,10 +194,10 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
         <div class="prof" style="margin-top:8px"><div><div class="lab">Done</div><b id="t-done-c">0:00</b></div><div id="profile-c" class="profbar"></div><div style="text-align:right"><div class="lab">Left</div><b id="t-left-c">0:00</b></div></div>
       </div>
       <div class="card">
-        <label for="video-url" style="margin-top:0">Video call link (free: Google Meet or Jitsi)</label>
-        <div class="row" style="flex-wrap:nowrap"><input id="video-url" inputmode="url" placeholder="https://meet.google.com/..." aria-describedby="video-help"><button class="p" id="video-share">Share</button></div>
-        <p class="small muted" id="video-help" style="margin:6px 0 0">Create a call at <a href="https://meet.google.com/new" target="_blank" rel="noopener" style="color:#f28a3c">meet.google.com/new</a> or <a href="https://meet.jit.si/" target="_blank" rel="noopener" style="color:#f28a3c">meet.jit.si</a>, paste its link here, then open it yourself. Riders get an "Open the video call" button.</p>
-        <p class="small" id="video-state" style="margin:6px 0 0"></p>
+        <div class="row" style="justify-content:space-between"><span class="lab">Your camera</span><span class="small muted" id="cam-state">Camera off</span></div>
+        <div class="vbox"><video id="cam-self" playsinline autoplay muted hidden></video></div>
+        <div class="row" style="margin-top:8px"><button class="p" id="cam-start" style="flex:1">Start camera</button></div>
+        <div id="rider-audio" hidden></div>
       </div>
       <div id="grid"></div>
       <div class="card">

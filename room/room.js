@@ -73,10 +73,11 @@
         session.plan = p.plan; session.steps = steps(p.plan); session.elapsed = +p.elapsed || 0;
         session.running = !!p.running; session.mult = +p.mult || 100; session.recvAt = Date.now(); session.coachAt = Date.now();
         session.coachName = String(p.coach || "Coach").slice(0, 20);
-        showVideo(p.video);
+        showVideo(p.live, p.cid);
       },
       msg: function (p) { if (p && p.text) showMessage(String(p.text).slice(0, 120), p.to && p.to !== me.id ? null : p.from); },
-      video: function (p) { if (p) showVideo(p.url); },
+      video: function (p) { if (p) showVideo(p.live, p.cid); },
+      rtc: function (p) { onRtc(p); },
       chat: function (p) { if (p && p.text) addChat(p); },
       cheer: function (p) { if (p && p.to === me.id) showMessage(String(p.from || "Someone").slice(0, 20) + " cheers you on!"); }
     };
@@ -190,23 +191,144 @@
     [].forEach.call(document.querySelectorAll("[data-quick]"), function (b) { b.onclick = function () { sendChat(b.getAttribute("data-quick")); }; });
   }
 
-  // ---------- video: the coach shares a link to a free call (Google Meet, Jitsi...) ----------
-  var videoUrl = "";
-  function safeUrl(u) { u = String(u || "").trim(); return /^https:\/\/[^\s"'<>]+$/.test(u) ? u.slice(0, 300) : ""; }
-  function showVideo(u) {
-    u = safeUrl(u);
-    if (me.role === "coach" || u === videoUrl) return;
-    videoUrl = u;
-    $("video-open").hidden = !u; $("video-wait").hidden = !!u;
-    if (u) { $("video-open").href = u; showMessage("The coach shared the video call"); }
+  // ---------- live video in the room (WebRTC: coach -> riders, optional rider mic -> coach) ----------
+  // Supabase only carries the handshake; video and audio go browser to browser. Fine for ~8 riders.
+  var ICE = { iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }] };
+  var rtc = { local: null, peers: {}, live: false, coachId: null, pc: null, joined: false, mic: null, lastHello: 0 };
+  var RTC_OK = !!(window.RTCPeerConnection && navigator.mediaDevices);
+  function rtcSend(to, type, data) { if (transport) transport.send("rtc", { from: me.id, to: to, type: type, data: data }); }
+  function gathered(pc) { // send one complete description instead of trickling candidates
+    return new Promise(function (res) {
+      if (pc.iceGatheringState === "complete") return res();
+      var t = setTimeout(res, 2500);
+      pc.addEventListener("icegatheringstatechange", function () { if (pc.iceGatheringState === "complete") { clearTimeout(t); res(); } });
+    });
+  }
+  function desc(pc) { return { type: pc.localDescription.type, sdp: pc.localDescription.sdp }; }
+  function onRtc(p) { if (p && p.to === me.id) { if (me.role === "coach") coachRtc(p); else riderRtc(p); } }
+
+  // coach side
+  function coachCam() {
+    if (rtc.local) { // stop
+      Object.keys(rtc.peers).forEach(function (id) { rtc.peers[id].close(); });
+      rtc.peers = {}; rtc.local.getTracks().forEach(function (t) { t.stop(); }); rtc.local = null; rtc.live = false;
+      $("cam-self").hidden = true; $("cam-start").textContent = "Start camera"; coachVideoState(); coachBroadcast(); return;
+    }
+    if (!RTC_OK) { $("cam-state").textContent = "Video isn't supported in this browser. Use Chrome or Safari on a computer."; return; }
+    $("cam-state").textContent = "Allow the camera and microphone…";
+    navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 } }, audio: { echoCancellation: true, noiseSuppression: true } })
+      .then(function (s) {
+        rtc.local = s; rtc.live = true;
+        var v = $("cam-self"); v.srcObject = s; v.hidden = false;
+        $("cam-start").textContent = "Stop camera"; coachVideoState(); coachBroadcast();
+      }, function (e) { $("cam-state").textContent = "Camera blocked (" + (e && e.name || e) + "). Allow camera and microphone for this site, then try again."; });
+  }
+  function coachVideoState() {
+    var n = Object.keys(rtc.peers).filter(function (id) { return rtc.peers[id].connectionState === "connected"; }).length;
+    $("cam-state").textContent = rtc.live ? "You're live · " + n + (n === 1 ? " rider watching" : " riders watching") : "Camera off";
+  }
+  function coachRtc(p) {
+    if (p.type === "hello") {
+      if (!rtc.local) return;
+      var old = rtc.peers[p.from];
+      if (old) old.close();
+      else if (Object.keys(rtc.peers).length >= 8) return;
+      var pc = new RTCPeerConnection(ICE);
+      rtc.peers[p.from] = pc;
+      rtc.local.getTracks().forEach(function (t) { pc.addTrack(t, rtc.local); });
+      pc.ontrack = function (ev) { // a rider talking to the coach
+        if (ev.track.kind !== "audio") return;
+        var a = document.getElementById("aud-" + p.from);
+        if (!a) { a = document.createElement("audio"); a.id = "aud-" + p.from; a.autoplay = true; $("rider-audio").appendChild(a); }
+        a.srcObject = new MediaStream([ev.track]);
+      };
+      pc.onconnectionstatechange = function () {
+        if (pc.connectionState === "connected") {
+          pc.getSenders().forEach(function (snd) { // keep the coach's upload reasonable
+            if (snd.track && snd.track.kind === "video" && snd.getParameters) {
+              var prm = snd.getParameters(); if (!prm.encodings || !prm.encodings.length) prm.encodings = [{}];
+              prm.encodings[0].maxBitrate = 600000; snd.setParameters(prm).catch(function () {});
+            }
+          });
+        }
+        if (pc.connectionState === "failed" || pc.connectionState === "closed") { if (rtc.peers[p.from] === pc) delete rtc.peers[p.from]; }
+        coachVideoState();
+      };
+      pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).then(function () { return gathered(pc); })
+        .then(function () { rtcSend(p.from, "offer", desc(pc)); }).catch(function () {});
+    } else if (p.type === "answer") {
+      var peer = rtc.peers[p.from];
+      if (peer && peer.signalingState === "have-local-offer") peer.setRemoteDescription(p.data).catch(function () {});
+    }
+  }
+
+  // rider side
+  function riderJoin() {
+    if (!RTC_OK) { $("video-status").textContent = "Video isn't supported in this browser."; return; }
+    rtc.joined = !rtc.joined;
+    if (!rtc.joined) { if (rtc.pc) rtc.pc.close(); rtc.pc = null; $("cam-coach").hidden = true; $("video-join").textContent = "Watch the coach"; riderVideoState(); return; }
+    $("video-join").textContent = "Stop video"; rtc.lastHello = 0; riderTick();
+  }
+  function riderMic() {
+    if (rtc.mic) { rtc.mic.getTracks().forEach(function (t) { t.stop(); }); rtc.mic = null; $("video-mic").textContent = "Talk to the coach"; }
+    else {
+      return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (s) {
+        rtc.mic = s; $("video-mic").textContent = "Mute my mic"; if (rtc.pc) { rtc.pc.close(); rtc.pc = null; } rtc.lastHello = 0; riderTick();
+      }, function () { $("video-status").textContent = "Microphone blocked: allow it for this site to talk to the coach."; });
+    }
+    if (rtc.pc) { rtc.pc.close(); rtc.pc = null; } rtc.lastHello = 0; riderTick();
+  }
+  function riderTick() {
+    riderVideoState();
+    if (!rtc.joined || !rtc.live || !rtc.coachId) return;
+    var st = rtc.pc ? rtc.pc.connectionState : "none";
+    var stuck = st !== "connected" && st !== "connecting" && st !== "new";
+    if ((!rtc.pc || stuck || (st !== "connected" && Date.now() - rtc.lastHello > 10000)) && Date.now() - rtc.lastHello > 4000) {
+      rtc.lastHello = Date.now(); rtcSend(rtc.coachId, "hello", { mic: !!rtc.mic });
+    }
+  }
+  function riderVideoState() {
+    var el = $("video-status");
+    if (!rtc.live) { el.textContent = "The coach's camera is off."; return; }
+    if (!rtc.joined) { el.textContent = "The coach is live."; return; }
+    var st = rtc.pc ? rtc.pc.connectionState : "connecting";
+    el.textContent = st === "connected" ? (rtc.mic ? "Live · the coach can hear you" : "Live") : st === "failed" ? "Connection failed, retrying…" : "Connecting to the coach…";
+  }
+  function riderRtc(p) {
+    if (p.type !== "offer" || !rtc.joined) return;
+    if (rtc.pc) rtc.pc.close();
+    var pc = new RTCPeerConnection(ICE); rtc.pc = pc;
+    pc.ontrack = function (ev) {
+      var v = $("cam-coach");
+      v.srcObject = ev.streams && ev.streams[0] ? ev.streams[0] : new MediaStream([ev.track]);
+      v.hidden = false; v.play().catch(function () {});
+      $("video-sound").hidden = !v.muted;
+    };
+    pc.onconnectionstatechange = riderVideoState;
+    pc.setRemoteDescription(p.data).then(function () {
+      if (rtc.mic) {
+        var tr = pc.getTransceivers().filter(function (t) { return t.receiver && t.receiver.track && t.receiver.track.kind === "audio"; })[0];
+        if (tr) { tr.direction = "sendrecv"; return tr.sender.replaceTrack(rtc.mic.getAudioTracks()[0]); }
+      }
+    }).then(function () { return pc.createAnswer(); }).then(function (a) { return pc.setLocalDescription(a); })
+      .then(function () { return gathered(pc); }).then(function () { rtcSend(p.from, "answer", desc(pc)); })
+      .catch(function (e) { $("video-status").textContent = "Video error: " + (e && e.message || e); });
+  }
+  function showVideo(live, coachId) {
+    if (me.role === "coach") return;
+    var was = rtc.live;
+    rtc.live = !!live; if (coachId) rtc.coachId = String(coachId).slice(0, 20);
+    $("video-join").hidden = !rtc.live; $("video-mic").hidden = !rtc.live || !rtc.joined;
+    if (!rtc.live && rtc.pc) { rtc.pc.close(); rtc.pc = null; $("cam-coach").hidden = true; }
+    if (rtc.live && !was) showMessage("The coach turned the camera on");
   }
   function initVideo() {
-    if (me.role !== "coach") return;
-    $("video-share").onclick = function () {
-      var u = safeUrl($("video-url").value);
-      if (!u) { $("video-state").textContent = "Paste a link that starts with https://"; return; }
-      videoUrl = u; $("video-state").textContent = "Shared with the riders."; coachBroadcast();
-    };
+    if (me.role === "coach") { $("cam-start").onclick = coachCam; setInterval(coachVideoState, 2000); return; }
+    $("video-join").onclick = function () { riderJoin(); $("video-mic").hidden = !rtc.joined; };
+    $("video-mic").onclick = riderMic;
+    $("video-sound").onclick = function () { var v = $("cam-coach"); v.muted = false; v.play().catch(function () {}); $("video-sound").hidden = true; };
+    setInterval(riderTick, 2000);
+    if (!RTC_OK) $("video-status").textContent = "Video isn't supported in this browser.";
   }
 
   // ---------- messages ----------
@@ -331,11 +453,11 @@
 
   // ---------- coach actions ----------
   function coachBroadcast() {
-    if (transport && videoUrl) transport.send("video", { url: videoUrl }); // also before the workout starts
+    if (transport) transport.send("video", { live: rtc.live, cid: me.id }); // also before the workout starts
     if (!transport || !session.steps) return;
     var e = sessionElapsed();
     if (session.running && e >= totalOf(session.steps)) { session.elapsed = totalOf(session.steps); session.running = false; }
-    transport.send("state", { plan: session.plan, elapsed: sessionElapsed(), running: session.running, mult: session.mult, coach: me.name, video: videoUrl });
+    transport.send("state", { plan: session.plan, elapsed: sessionElapsed(), running: session.running, mult: session.mult, coach: me.name, live: rtc.live, cid: me.id });
   }
   function initCoach() {
     var sel = $("c-plan");

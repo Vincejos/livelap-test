@@ -37,7 +37,7 @@ ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
 </head>
 <body>
 <h1>live<span>lap</span> · test capteurs</h1>
-<p class="sub" style="margin:0">Version <span id="ver">8</span></p>
+<p class="sub" style="margin:0">Version <span id="ver">9</span></p>
 <div class="warn" id="update" hidden>Une nouvelle version de cette page est en ligne. <button class="p" id="update-btn" style="margin-top:8px;width:100%">Mettre à jour</button></div>
 <p class="sub" id="bt-status" style="font-weight:600">Bluetooth : vérification…</p>
 <p class="sub">Page de test interne. Ouvre-la dans l'app <b>Bluefy</b> sur iPhone (Safari ne gère pas le Bluetooth).</p>
@@ -55,7 +55,8 @@ ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
     <button class="p" id="p-connect">Connecter</button>
     <button id="p-disc" disabled>Déconnecter</button>
   </div>
-  <div class="row" style="margin-top:8px"><button id="p-all">Je ne vois pas mon home trainer : afficher tous les appareils</button></div>
+  <div class="target" id="p-bal" hidden></div>
+  <div class="target">La liste affiche tous les appareils Bluetooth proches. Choisis ton home trainer, ou ta <b>pédale gauche (L)</b> pour des pédales doubles.</div>
   <div id="erg-box" hidden>
     <div class="erg">
       <button data-w="100">100 W</button><button data-w="150">150 W</button><button data-w="200">200 W</button><button data-w="250">250 W</button>
@@ -133,6 +134,16 @@ function parseBike(b) {
   if (f & 0x20) { if (!need(2)) return out; o += 2; }
   if (f & 0x40) { if (!need(2)) return out; var w = int16(b, o); out.powerW = w >= 0 && w < 2500 ? w : null; }
   return out;
+}
+// Pedal power balance (flag bit 0), in 1/2 %; bit 1 set = the value is the LEFT share.
+function parseBalance(b) {
+  if (b.length < 5) return null;
+  var f = uint16(b, 0);
+  if (!(f & 0x01)) return null;
+  var pct = b[4] / 2;
+  if (pct <= 0 || pct >= 100) return null;
+  var left = (f & 0x02) ? pct : 100 - pct;
+  return { left: Math.round(left), right: Math.round(100 - left) };
 }
 function setTargetPower(w) { w = Math.max(0, Math.min(2000, Math.round(w))); return new Uint8Array([0x05, w & 255, (w >> 8) & 255]); }
 function CrankCadence() { this.prev = null; this.lastEventAt = 0; this.rpm = null; }
@@ -225,6 +236,7 @@ window.onerror = function (m, src, line) {
     function useDevice(d) {
       self.device = d; self.closed = false; self.attempt = 0;
       $(self.ui.name).textContent = d.name || "Capteur sans nom";
+      if (/assioma/i.test(d.name || "") && /r$/i.test(d.name || "")) log("Astuce : avec des Assioma doubles, connecte la pédale gauche (L). Elle envoie normalement la puissance des deux jambes.");
       d.addEventListener("gattserverdisconnected", function () { self.dropped(); });
       $(self.ui.connect).disabled = true; $(self.ui.disc).disabled = false;
       return self.open();
@@ -301,6 +313,8 @@ window.onerror = function (m, src, line) {
           var ftmsFresh = self.lastFtmsAt && Date.now() - self.lastFtmsAt < 2000;
           var crank = parseCrank(b);
           if (!ftmsFresh) setVal("w", parseCyclingPower(b));
+          var bal = parseBalance(b);
+          if (bal) { $("p-bal").hidden = false; $("p-bal").textContent = "Équilibre gauche / droite : " + bal.left + " % / " + bal.right + " %"; }
           if (crank) { var r = self.cadence.update(crank, Date.now()); if (!ftmsFresh) setVal("c", r); }
         }));
       }
@@ -350,8 +364,7 @@ window.onerror = function (m, src, line) {
 
   var power = new Link("power", { state: "p-state", name: "p-name", connect: "p-connect", disc: "p-disc" });
   var hr = new Link("hr", { state: "h-state", name: "h-name", connect: "h-connect", disc: "h-disc" });
-  $("p-connect").onclick = function () { power.pick(false); };
-  $("p-all").onclick = function () { power.pick(true); };
+  $("p-connect").onclick = function () { power.pick(true); };
   $("h-connect").onclick = function () { hr.pick(false); };
   $("p-disc").onclick = function () { power.disconnect(); };
   $("h-disc").onclick = function () { hr.disconnect(); };

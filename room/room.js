@@ -4,7 +4,7 @@
 (function () {
   "use strict";
   var SUPABASE_URL = "https://fnwdctvtjotfdksrguqv.supabase.co";
-  var DAILY_ROOM_URL = ""; // video room (Daily), e.g. https://livelap.daily.co/room
+  var DAILY_ROOM_URL = "https://livelap.daily.co/Livelap"; // video room (Daily Prebuilt)
   var SUPABASE_ANON_KEY = "sb_publishable_2sunB5to4FRe1bTwpjFnoQ_oedF5I69"; // publishable key: public by design
 
   var COACH_IDS = { profile: 1, "t-done": 1, "t-left": 1, "share-url": 1, "share-btn": 1 };

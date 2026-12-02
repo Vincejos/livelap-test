@@ -4,7 +4,7 @@
 (function () {
   "use strict";
   var SUPABASE_URL = "https://fnwdctvtjotfdksrguqv.supabase.co";
-  var SUPABASE_ANON_KEY = ""; // public anon key, set when the founder provides it
+  var SUPABASE_ANON_KEY = "sb_publishable_2sunB5to4FRe1bTwpjFnoQ_oedF5I69"; // publishable key: public by design
 
   var COACH_IDS = { profile: 1, "t-done": 1, "t-left": 1, "share-url": 1, "share-btn": 1 };
   var $ = function (id) { return document.getElementById(me && me.role === "coach" && COACH_IDS[id] ? id + "-c" : id); };
@@ -372,4 +372,17 @@
   $("j-coach").onclick = function () { start("coach"); };
   if (qs.get("role") === "coach") $("j-coach").classList.add("p");
   if (!LOCAL && !SUPABASE_ANON_KEY) $("cfg").hidden = false;
+  (function serverCheck() {
+    var el = $("srv");
+    if (LOCAL) { el.textContent = "Live server: local test mode"; return; }
+    if (!window.supabase || !SUPABASE_ANON_KEY) { el.textContent = "Live server: not configured"; el.className = "small warn-t"; return; }
+    var client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    var ch = client.channel("livelap-check-" + me.id), done = false;
+    function show(ok, why) { if (done) return; done = true; el.textContent = ok ? "Live server: OK" : "Live server: connection refused" + (why ? " (" + why + ")" : ""); el.className = "small " + (ok ? "ok-t" : "warn-t"); client.removeChannel(ch); }
+    ch.subscribe(function (status, err) {
+      if (status === "SUBSCRIBED") show(true);
+      else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") show(false, err && err.message ? err.message : status);
+    });
+    setTimeout(function () { show(false, "no answer"); }, 12000);
+  })();
 })();

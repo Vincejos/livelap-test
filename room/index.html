@@ -74,6 +74,7 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
 .spark{display:flex;align-items:flex-end;gap:2px;height:26px}.spark i{flex:1;background:#3b82f6;border-radius:2px}
 .rm{display:flex;justify-content:space-between;font-size:12px;color:#b6c4d4}
 .empty{color:var(--mute)}
+.ok-t{color:#6ee7a0;font-weight:700}.warn-t{color:#f5a05c;font-weight:700}
 .share{word-break:break-all;font-size:13px;color:#c9d4e2;background:var(--card2);border-radius:10px;padding:8px 10px;margin:6px 0}
 </style>
 </head>
@@ -83,6 +84,7 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
 <section id="join" class="card">
   <div class="logo">live<span>lap</span></div>
   <p class="muted small" style="margin:4px 0 0">Live room · test version. First names only, nothing is saved.</p>
+  <p class="small muted" id="srv">Live server: checking…</p>
   <div class="banner" id="cfg" hidden>The live server is not configured yet: the room works only on this device for now.</div>
   <label for="j-name">First name</label><input id="j-name" maxlength="20" autocomplete="given-name" placeholder="Alex">
   <label for="j-ftp">Your FTP (watts)</label><input id="j-ftp" inputmode="numeric" placeholder="200">
@@ -176,7 +178,7 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
   </div>
 </section>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
 <script src="../ble.js"></script>
 <script src="room.js"></script>
 </body>

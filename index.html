@@ -37,6 +37,7 @@ ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
 </head>
 <body>
 <h1>live<span>lap</span> · test capteurs</h1>
+<p class="sub" style="margin:0">Version 4</p>
 <p class="sub" id="bt-status" style="font-weight:600">Bluetooth : vérification…</p>
 <p class="sub">Page de test interne. Ouvre-la dans l'app <b>Bluefy</b> sur iPhone (Safari ne gère pas le Bluetooth).</p>
 
@@ -153,6 +154,8 @@ function reconnectDelay(n) { return Math.min(15000, 1000 * Math.pow(2, Math.max(
   function U(n) { return "0000" + n.toString(16) + "-0000-1000-8000-00805f9b34fb"; }
   var HR = U(0x180d), CP = U(0x1818), FTMS = U(0x1826);
   var logLines = [];
+  function bytes(ev) { var v = ev.target.value; return new Uint8Array(v.buffer, v.byteOffset || 0, v.byteLength); }
+  function hex(b) { return Array.prototype.map.call(b, function (x) { return ("0" + x.toString(16)).slice(-2); }).join(" "); }
   function log(msg) {
     var t = new Date().toTimeString().slice(0, 8);
     logLines.push(t + "  " + msg);
@@ -225,7 +228,7 @@ function reconnectDelay(n) { return Math.min(15000, 1000 * Math.pow(2, Math.max(
   };
   Link.prototype.subHr = function (server) {
     return server.getPrimaryService(HR).then(function (s) { return s.getCharacteristic(U(0x2a37)); }).then(function (c) {
-      c.addEventListener("characteristicvaluechanged", function (ev) { setVal("b", parseHeartRate(new Uint8Array(ev.target.value.buffer))); });
+      c.addEventListener("characteristicvaluechanged", function (ev) { setVal("b", parseHeartRate(bytes(ev))); });
       return c.startNotifications();
     });
   };
@@ -242,34 +245,38 @@ function reconnectDelay(n) { return Math.min(15000, 1000 * Math.pow(2, Math.max(
       var hasF = !!found[0], hasC = !!found[1];
       log("Services : " + (hasF ? "FTMS (home trainer) " : "") + (hasC ? "Cycling Power" : "") + (!hasF && !hasC ? "aucun reconnu" : ""));
       var jobs = [];
-      if (hasF) {
-        jobs.push(Promise.resolve(found[0]).then(function (s) {
-          return s.getCharacteristic(U(0x2ad2)).then(function (c) {
-            c.addEventListener("characteristicvaluechanged", function (ev) {
-              var x = parseBike(new Uint8Array(ev.target.value.buffer));
-              if (!self.seenBike) { self.seenBike = true; log("Premières données du home trainer : " + (x.powerW === null ? "?" : x.powerW) + " W, " + (x.cadenceRpm === null ? "?" : x.cadenceRpm) + " rpm"); }
-              setVal("w", x.powerW); setVal("c", x.cadenceRpm);
-            });
-            return c.startNotifications();
-          }).then(function () {
-            return s.getCharacteristic(U(0x2ad9)).then(function (cp) {
-              self.control = cp;
-              cp.addEventListener("characteristicvaluechanged", function (ev) {
-                var b = new Uint8Array(ev.target.value.buffer);
-                if (b[0] === 0x80) log("Réponse ERG : commande 0x" + b[1].toString(16) + (b[2] === 1 ? " acceptée" : " refusée (code " + b[2] + ")"));
-              });
-              return cp.startNotifications().then(function () { $("erg-box").hidden = false; });
-            }).catch(function (e) { log("Pilotage ERG indisponible : " + e.message); });
-          });
-        }));
-      } else if (hasC) {
-        jobs.push(Promise.resolve(found[1]).then(function (s) { return s.getCharacteristic(U(0x2a63)); }).then(function (c) {
+      function sub(svc, charId, label, onData) {
+        return svc.getCharacteristic(U(charId)).then(function (c) {
+          var first = true;
           c.addEventListener("characteristicvaluechanged", function (ev) {
-            var b = new Uint8Array(ev.target.value.buffer), crank = parseCrank(b);
-            setVal("w", parseCyclingPower(b));
-            if (crank) setVal("c", self.cadence.update(crank, Date.now()));
+            var b = bytes(ev);
+            if (first) { first = false; log(label + " : premières données [" + hex(b) + "]"); }
+            onData(b);
           });
-          return c.startNotifications();
+          return c.startNotifications().then(function () { log(label + " : abonné"); });
+        }).catch(function (e) { log(label + " : abonnement impossible (" + (e && e.message) + ")"); });
+      }
+      if (hasF) {
+        jobs.push(sub(found[0], 0x2ad2, "Home trainer (FTMS)", function (b) {
+          var x = parseBike(b);
+          self.lastFtmsAt = Date.now();
+          setVal("w", x.powerW); setVal("c", x.cadenceRpm);
+        }));
+        jobs.push(found[0].getCharacteristic(U(0x2ad9)).then(function (cp) {
+          self.control = cp;
+          cp.addEventListener("characteristicvaluechanged", function (ev) {
+            var b = bytes(ev);
+            if (b[0] === 0x80) log("Réponse ERG : commande 0x" + b[1].toString(16) + (b[2] === 1 ? " acceptée" : " refusée (code " + b[2] + ")"));
+          });
+          return cp.startNotifications().then(function () { $("erg-box").hidden = false; log("Pilotage ERG prêt"); });
+        }).catch(function (e) { log("Pilotage ERG indisponible : " + (e && e.message)); }));
+      }
+      if (hasC) {
+        jobs.push(sub(found[1], 0x2a63, "Capteur de puissance (CP)", function (b) {
+          var ftmsFresh = self.lastFtmsAt && Date.now() - self.lastFtmsAt < 2000;
+          var crank = parseCrank(b);
+          if (!ftmsFresh) setVal("w", parseCyclingPower(b));
+          if (crank) { var r = self.cadence.update(crank, Date.now()); if (!ftmsFresh) setVal("c", r); }
         }));
       }
       return Promise.all(jobs);

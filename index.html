@@ -37,7 +37,7 @@ ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
 </head>
 <body>
 <h1>live<span>lap</span> · test capteurs</h1>
-<p class="sub" style="margin:0">Version 6</p>
+<p class="sub" style="margin:0">Version 7</p>
 <p class="sub" id="bt-status" style="font-weight:600">Bluetooth : vérification…</p>
 <p class="sub">Page de test interne. Ouvre-la dans l'app <b>Bluefy</b> sur iPhone (Safari ne gère pas le Bluetooth).</p>
 
@@ -209,22 +209,35 @@ window.onerror = function (m, src, line) {
     var self = this;
     log("Bouton touché : ouverture de la liste Bluetooth…");
     if (!showStatus()) { log("Impossible : ce navigateur n'a pas le Bluetooth. Ouvre la page dans Bluefy."); return Promise.resolve(); }
-    var opts = all ? { acceptAllDevices: true, optionalServices: [HR, CP, FTMS] } : this.kind === "hr"
+    // Bluefy refuses (error 2) a numeric optionalServices list: services named in filters need none,
+    // and "all devices" names them as full ids.
+    var opts = all ? { acceptAllDevices: true, optionalServices: [U(HR), U(CP), U(FTMS)] } : this.kind === "hr"
       ? { filters: [{ services: [HR] }] }
-      : { filters: [{ services: [FTMS] }, { services: [CP] }], optionalServices: [CP, FTMS] };
+      : { filters: [{ services: [FTMS] }, { services: [CP] }] };
+    var fallback = all ? null : { filters: [{ services: [U(FTMS)] }, { services: [U(CP)] }] };
     var req, answered = false;
+    var t0 = Date.now();
     log("Demande envoyée : " + JSON.stringify(opts));
     try { req = navigator.bluetooth.requestDevice(opts); } catch (e) { log("Erreur à l'ouverture : " + (e && e.message)); return Promise.resolve(); }
     if (!req || typeof req.then !== "function") { log("Le navigateur n'a pas répondu à la demande."); return Promise.resolve(); }
     setTimeout(function () { if (!answered) log("Toujours pas de réponse après 10 s. Si aucune liste n'est affichée, ferme complètement Bluefy (balaye-la vers le haut) et rouvre-la."); }, 10000);
-    return req.then(function (d) {
-      answered = true;
+    function useDevice(d) {
       self.device = d; self.closed = false; self.attempt = 0;
       $(self.ui.name).textContent = d.name || "Capteur sans nom";
       d.addEventListener("gattserverdisconnected", function () { self.dropped(); });
       $(self.ui.connect).disabled = true; $(self.ui.disc).disabled = false;
       return self.open();
-    }).catch(function (e) { answered = true; log("Sélection annulée ou refusée" + (e && e.message ? " : " + e.message : (e ? " : " + String(e) : ""))); });
+    }
+    return req.then(function (d) { answered = true; return useDevice(d); }).catch(function (e) {
+      answered = true;
+      var why = e && e.message ? e.message : (e ? String(e) : "");
+      log("Sélection annulée ou refusée" + (why ? " : " + why : ""));
+      if (fallback && Date.now() - t0 < 1500) {
+        log("Refus immédiat : nouvel essai avec l'autre format…");
+        var f = fallback; fallback = null;
+        return navigator.bluetooth.requestDevice(f).then(function (d) { return useDevice(d); }, function (e2) { log("Second essai refusé : " + (e2 && e2.message ? e2.message : String(e2))); });
+      }
+    });
   };
   Link.prototype.open = function () {
     var self = this;

@@ -600,9 +600,9 @@
     var xs = r.log.slice(-90); if (xs.length < 2) return;
     var max = Math.max.apply(null, xs.map(function (x) { return Math.max(x.w || 0, x.t || 0); }).concat([r.ftp * 1.2]));
     var X = function (i) { return i / 89 * W; }, Y = function (v) { return H - 4 - v / max * (H - 8); };
-    ctx.strokeStyle = "#ea6a12"; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5; ctx.beginPath();
+    ctx.strokeStyle = PC.curEdge; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5; ctx.beginPath();
     xs.forEach(function (x, i) { if (i) ctx.lineTo(X(i), Y(x.t)); else ctx.moveTo(X(i), Y(x.t)); }); ctx.stroke();
-    ctx.setLineDash([]); ctx.strokeStyle = "#3b82f6"; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.setLineDash([]); ctx.strokeStyle = PC.power; ctx.lineWidth = 2; ctx.beginPath();
     xs.forEach(function (x, i) { if (i) ctx.lineTo(X(i), Y(x.w || 0)); else ctx.moveTo(X(i), Y(x.w || 0)); }); ctx.stroke();
   }
   function renderCoach() {
@@ -701,19 +701,19 @@
     var e0 = 0;
     (session.steps || []).forEach(function (s) { // target blocks
       var t = s.pct / 100 * r.ftp * session.mult / 100 * (r.mult || 100) / 100;
-      ctx.fillStyle = ZC[zoneIdx(s.pct)] + "33"; ctx.fillRect(X(e0), Y(t), X(e0 + s.dur) - X(e0), Hc - 20 - Y(t)); e0 += s.dur;
+      ctx.fillStyle = PC.done; ctx.fillRect(X(e0) + 0.75, Y(t), Math.max(0, X(e0 + s.dur) - X(e0) - 1.5), Hc - 20 - Y(t)); e0 += s.dur;
     });
     if (xs.length > 1) {
-      ctx.strokeStyle = "#f3f6fa"; ctx.lineWidth = 1.5; ctx.beginPath();
+      ctx.strokeStyle = PC.power; ctx.lineWidth = 1.6; ctx.beginPath();
       xs.forEach(function (x, i) { var px = X(x.e), py = Y(x.w || 0); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }); ctx.stroke();
       var hx = xs.filter(function (x) { return x.hr; });
       if (hx.length > 1) {
         var hmax = r.maxhr || 200;
-        ctx.strokeStyle = "#e03b3b"; ctx.lineWidth = 1.2; ctx.beginPath();
+        ctx.strokeStyle = PC.hr; ctx.lineWidth = 1.2; ctx.beginPath();
         hx.forEach(function (x, i) { var px = X(x.e), py = Hc - 20 - x.hr / hmax * (Hc - 30); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }); ctx.stroke();
       }
     }
-    ctx.fillStyle = "#93a3b8"; ctx.fillText("power (white) · target (blocks) · heart rate (red)", 32, Hc - 4);
+    ctx.fillStyle = "#93a3b8"; ctx.fillText("power (orange) · target (blocks) · heart rate (red)", 32, Hc - 4);
   }
   function openDetail(id) { selected = id; $("detail").hidden = false; renderDetail(); }
   function closeDetail() { selected = null; $("detail").hidden = true; }
@@ -765,49 +765,56 @@
   // ---------- shared: workout profile ----------
   // Heights of the target blocks and of the overlay share one scale: % of FTP.
   function pctH(pct) { return Math.max(0, Math.min(100, (pct - 30) / 0.9)); }
+  // Workout chart: target blocks in one color (done / current / ahead), actual power and heart rate on top.
+  var PC = { ahead: "#1a2638", done: "#3a5c88", cur: "#5683bd", curEdge: "#a9c8f0", power: "#ff8a2a", hr: "#ff5a5a" };
   function renderProfile(el, c, trace) {
     var st = session.steps;
     if (!st) { el.innerHTML = ""; return; }
     var tot = totalOf(st);
-    if (el.dataset.plan !== session.plan) {
-      el.dataset.plan = session.plan;
-      el.innerHTML = st.map(function (s) {
-        return '<i style="flex:' + s.dur + ";height:" + Math.max(18, pctH(s.pct)) + "%;background:" + ZC[zoneIdx(s.pct)] + '"></i>';
-      }).join("") + '<canvas class="trace" aria-hidden="true"></canvas><b class="cursor"></b>';
-    }
-    el.querySelector(".cursor").style.left = Math.min(100, c.elapsed / tot * 100) + "%";
-    drawTrace(el.querySelector(".trace"), trace || [], tot);
+    if (!el.querySelector("canvas")) el.innerHTML = '<canvas class="trace" aria-hidden="true"></canvas>';
+    drawWorkout(el.querySelector("canvas"), st, tot, c, trace || []);
     var sfx = me.role === "coach" ? "-c" : "";
     $("t-done" + sfx).textContent = clock(Math.min(c.elapsed, tot));
     $("t-left" + sfx).textContent = clock(Math.max(0, tot - c.elapsed));
   }
   // trace: [{e: seconds into the workout, p: power in % of FTP, hr: bpm}]
-  function drawTrace(cv, trace, tot) {
+  function drawWorkout(cv, st, tot, c, trace) {
     var dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
     if (!W || !H) return;
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
     var ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
-    if (trace.length < 2) return;
-    var X = function (e) { return e / tot * W; };
-    function line(get, color, width) {
+    var X = function (e) { return e / tot * W; }, Y = function (h) { return H - h / 100 * H; };
+    var now = c ? c.elapsed : 0, t0 = 0;
+    st.forEach(function (s, i) {
+      var x0 = X(t0), x1 = X(t0 + s.dur), y = Y(Math.max(14, pctH(s.pct))), cur = c && !c.done && c.i === i;
+      var gap = Math.min(1.5, (x1 - x0) / 4);
+      ctx.fillStyle = cur ? PC.cur : PC.ahead; ctx.fillRect(x0 + gap / 2, y, x1 - x0 - gap, H - y);
+      var doneTo = Math.min(x1, X(now));
+      if (doneTo > x0 && !cur) { ctx.fillStyle = PC.done; ctx.fillRect(x0 + gap / 2, y, Math.max(0, doneTo - x0 - gap), H - y); }
+      if (cur) { ctx.strokeStyle = PC.curEdge; ctx.lineWidth = 1.5; ctx.strokeRect(x0 + gap / 2 + 0.75, y + 0.75, x1 - x0 - gap - 1.5, H - y - 1.5); }
+      t0 += s.dur;
+    });
+    function line(vals, color, width) {
       ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineJoin = "round"; ctx.beginPath();
-      var started = false, lastE = -9;
-      trace.forEach(function (x) {
-        var v = get(x);
-        if (v == null || x.e - lastE > 5) { started = false; }
-        if (v != null) { var px = X(x.e), py = H - v / 100 * H; if (started) ctx.lineTo(px, py); else { ctx.moveTo(px, py); started = true; } }
+      var on = false, lastE = -9;
+      trace.forEach(function (x, i) {
+        var v = vals[i];
+        if (v == null || x.e - lastE > 5) on = false;
+        if (v != null) { var px = X(x.e), py = Y(v); if (on) ctx.lineTo(px, py); else { ctx.moveTo(px, py); on = true; } }
         lastE = x.e;
       });
       ctx.stroke();
     }
-    // smooth power over 3 s so the line reads at a glance
-    var sm = trace.map(function (x, i) {
-      var a = trace.slice(Math.max(0, i - 2), i + 1).filter(function (y) { return y.p != null; });
-      return a.length ? pctH(a.reduce(function (t, y) { return t + y.p; }, 0) / a.length) : null;
-    });
-    ctx.shadowColor = "rgba(0,0,0,.8)"; ctx.shadowBlur = 3;
-    line(function (x) { return x.hr ? Math.max(0, Math.min(100, (x.hr - 80) / 1.2)) : null; }, "#ff5a5a", 1.6);
-    var i = 0; line(function () { return sm[i++]; }, "#ffffff", 2.2);
+    if (trace.length > 1) {
+      var hr = trace.map(function (x) { return x.hr ? Math.max(0, Math.min(100, (x.hr - 80) / 1.2)) : null; });
+      var pw = trace.map(function (x, i) { // 3 s smoothing so the line reads at a glance
+        var a = trace.slice(Math.max(0, i - 2), i + 1).filter(function (y) { return y.p != null; });
+        return a.length ? pctH(a.reduce(function (t, y) { return t + y.p; }, 0) / a.length) : null;
+      });
+      line(hr, PC.hr, 1.5);
+      line(pw, PC.power, 2.2);
+    }
+    if (c) { ctx.fillStyle = "#f3f6fa"; ctx.fillRect(Math.min(W - 2, X(now)) - 1, 0, 2, H); }
   }
 
   // ---------- join ----------

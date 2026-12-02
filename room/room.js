@@ -4,7 +4,6 @@
 (function () {
   "use strict";
   var SUPABASE_URL = "https://fnwdctvtjotfdksrguqv.supabase.co";
-  var DAILY_ROOM_URL = "https://livelap.daily.co/Livelap"; // video room (Daily Prebuilt)
   var SUPABASE_ANON_KEY = "sb_publishable_2sunB5to4FRe1bTwpjFnoQ_oedF5I69"; // publishable key: public by design
 
   var COACH_IDS = { profile: 1, "t-done": 1, "t-left": 1, "share-url": 1, "share-btn": 1 };
@@ -74,8 +73,10 @@
         session.plan = p.plan; session.steps = steps(p.plan); session.elapsed = +p.elapsed || 0;
         session.running = !!p.running; session.mult = +p.mult || 100; session.recvAt = Date.now(); session.coachAt = Date.now();
         session.coachName = String(p.coach || "Coach").slice(0, 20);
+        showVideo(p.video);
       },
       msg: function (p) { if (p && p.text) showMessage(String(p.text).slice(0, 120), p.to && p.to !== me.id ? null : p.from); },
+      video: function (p) { if (p) showVideo(p.url); },
       chat: function (p) { if (p && p.text) addChat(p); },
       cheer: function (p) { if (p && p.to === me.id) showMessage(String(p.from || "Someone").slice(0, 20) + " cheers you on!"); }
     };
@@ -189,19 +190,22 @@
     [].forEach.call(document.querySelectorAll("[data-quick]"), function (b) { b.onclick = function () { sendChat(b.getAttribute("data-quick")); }; });
   }
 
-  // ---------- video (Daily Prebuilt in an iframe, loaded on demand) ----------
+  // ---------- video: the coach shares a link to a free call (Google Meet, Jitsi...) ----------
+  var videoUrl = "";
+  function safeUrl(u) { u = String(u || "").trim(); return /^https:\/\/[^\s"'<>]+$/.test(u) ? u.slice(0, 300) : ""; }
+  function showVideo(u) {
+    u = safeUrl(u);
+    if (me.role === "coach" || u === videoUrl) return;
+    videoUrl = u;
+    $("video-open").hidden = !u; $("video-wait").hidden = !!u;
+    if (u) { $("video-open").href = u; showMessage("The coach shared the video call"); }
+  }
   function initVideo() {
-    var sfx = me.role === "coach" ? "-c" : "";
-    var box = document.getElementById("video" + sfx), btn = document.getElementById("video-btn" + sfx);
-    if (!DAILY_ROOM_URL) { btn.disabled = true; btn.textContent = "Video not configured yet"; return; }
-    btn.onclick = function () {
-      if (box.querySelector("iframe")) { box.innerHTML = ""; btn.textContent = me.role === "coach" ? "Start video" : "Join video"; return; }
-      var f = document.createElement("iframe");
-      f.src = DAILY_ROOM_URL;
-      f.allow = "camera; microphone; autoplay; fullscreen; display-capture";
-      f.title = "Video room";
-      box.appendChild(f);
-      btn.textContent = "Leave video";
+    if (me.role !== "coach") return;
+    $("video-share").onclick = function () {
+      var u = safeUrl($("video-url").value);
+      if (!u) { $("video-state").textContent = "Paste a link that starts with https://"; return; }
+      videoUrl = u; $("video-state").textContent = "Shared with the riders."; coachBroadcast();
     };
   }
 
@@ -327,10 +331,11 @@
 
   // ---------- coach actions ----------
   function coachBroadcast() {
+    if (transport && videoUrl) transport.send("video", { url: videoUrl }); // also before the workout starts
     if (!transport || !session.steps) return;
     var e = sessionElapsed();
     if (session.running && e >= totalOf(session.steps)) { session.elapsed = totalOf(session.steps); session.running = false; }
-    transport.send("state", { plan: session.plan, elapsed: sessionElapsed(), running: session.running, mult: session.mult, coach: me.name });
+    transport.send("state", { plan: session.plan, elapsed: sessionElapsed(), running: session.running, mult: session.mult, coach: me.name, video: videoUrl });
   }
   function initCoach() {
     var sel = $("c-plan");

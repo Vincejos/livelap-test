@@ -79,8 +79,7 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
 .chat li{background:var(--card2);border-radius:10px;padding:6px 10px;font-size:15px;word-wrap:break-word}
 .chat li b{font-size:13px;color:#c9d4e2}.chat li.coach{border:1px solid var(--acc)}.chat li.me{background:#1c2b42}
 .quick{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}.quick button{min-height:36px;font-size:13px;padding:0 10px}
-.video{border-radius:14px;overflow:hidden;background:#000;margin-top:8px}.video iframe{display:block;width:100%;height:260px;border:0}
-#video-c iframe{height:420px}
+.btn-link{display:flex;align-items:center;justify-content:center;min-height:48px;margin-top:8px;border-radius:12px;background:var(--acc);color:#07101a;font-weight:700;text-decoration:none}
 .dot-new{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--acc);margin-left:6px}
 
 .ok-t{color:#6ee7a0;font-weight:700}.warn-t{color:#f5a05c;font-weight:700}
@@ -144,9 +143,10 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
     </div>
     <div style="display:grid;gap:12px;align-content:start">
       <div class="card">
-        <div class="row" style="justify-content:space-between"><span class="lab">Coach video</span><button id="video-btn">Join video</button></div>
-        <div class="video" id="video"></div>
-        <p class="small muted" style="margin:6px 0 0">Your camera stays off unless you turn it on.</p>
+        <span class="lab">Coach video</span>
+        <p class="small muted" id="video-wait" style="margin:6px 0 0">The coach hasn't shared a video call yet.</p>
+        <a class="btn-link" id="video-open" href="#" target="_blank" rel="noopener" hidden>Open the video call</a>
+        <p class="small muted" style="margin:6px 0 0">Tip: open the call on a second screen (laptop, tablet, TV) and keep this page on your phone for the sensors.</p>
       </div>
       <div class="card">
         <div class="row" style="justify-content:space-between"><span class="lab">Room · % of target</span><span class="small muted" id="count-riders"></span></div>
@@ -194,8 +194,10 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
         <div class="prof" style="margin-top:8px"><div><div class="lab">Done</div><b id="t-done-c">0:00</b></div><div id="profile-c" class="profbar"></div><div style="text-align:right"><div class="lab">Left</div><b id="t-left-c">0:00</b></div></div>
       </div>
       <div class="card">
-        <div class="row" style="justify-content:space-between"><span class="lab">Your video</span><button class="p" id="video-btn-c">Start video</button></div>
-        <div class="video" id="video-c"></div>
+        <label for="video-url" style="margin-top:0">Video call link (free: Google Meet or Jitsi)</label>
+        <div class="row" style="flex-wrap:nowrap"><input id="video-url" inputmode="url" placeholder="https://meet.google.com/..." aria-describedby="video-help"><button class="p" id="video-share">Share</button></div>
+        <p class="small muted" id="video-help" style="margin:6px 0 0">Create a call at <a href="https://meet.google.com/new" target="_blank" rel="noopener" style="color:#f28a3c">meet.google.com/new</a> or <a href="https://meet.jit.si/" target="_blank" rel="noopener" style="color:#f28a3c">meet.jit.si</a>, paste its link here, then open it yourself. Riders get an "Open the video call" button.</p>
+        <p class="small" id="video-state" style="margin:6px 0 0"></p>
       </div>
       <div id="grid"></div>
       <div class="card">

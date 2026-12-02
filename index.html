@@ -23,7 +23,7 @@ h1 span{color:var(--acc)}
 .v strong{font-size:52px;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-1px}
 .v small{color:var(--mute);font-size:16px;font-weight:600}
 .stale strong{color:var(--mute)}
-button{min-height:48px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:#0b1622;color:var(--ink);font:600 16px inherit;font-family:inherit;cursor:pointer}
+button{min-height:48px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:#0b1622;color:var(--ink);font-size:16px;font-weight:600;font-family:inherit;cursor:pointer}
 button.p{background:var(--acc);border-color:var(--acc);color:#07101a}
 button:disabled{opacity:.4}
 .row{display:flex;gap:8px;flex-wrap:wrap}
@@ -37,6 +37,7 @@ ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
 </head>
 <body>
 <h1>live<span>lap</span> · test capteurs</h1>
+<p class="sub" id="bt-status" style="font-weight:600">Bluetooth : vérification…</p>
 <p class="sub">Page de test interne. Ouvre-la dans l'app <b>Bluefy</b> sur iPhone (Safari ne gère pas le Bluetooth).</p>
 
 <div class="warn" id="nobt" hidden>Ce navigateur ne gère pas le Bluetooth. Sur iPhone, ouvre cette page dans l'app gratuite <b>Bluefy</b>. Sur Android, utilise Chrome.</div>
@@ -52,6 +53,7 @@ ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
     <button class="p" id="p-connect">Connecter</button>
     <button id="p-disc" disabled>Déconnecter</button>
   </div>
+  <div class="row" style="margin-top:8px"><button id="p-all">Je ne vois pas mon home trainer : afficher tous les appareils</button></div>
   <div id="erg-box" hidden>
     <div class="erg">
       <button data-w="100">100 W</button><button data-w="150">150 W</button><button data-w="200">200 W</button><button data-w="250">250 W</button>
@@ -148,7 +150,8 @@ function reconnectDelay(n) { return Math.min(15000, 1000 * Math.pow(2, Math.max(
 <script>
 (function () {
   var $ = function (id) { return document.getElementById(id); };
-  var HR = 0x180d, CP = 0x1818, FTMS = 0x1826;
+  function U(n) { return "0000" + n.toString(16) + "-0000-1000-8000-00805f9b34fb"; }
+  var HR = U(0x180d), CP = U(0x1818), FTMS = U(0x1826);
   var logLines = [];
   function log(msg) {
     var t = new Date().toTimeString().slice(0, 8);
@@ -161,7 +164,19 @@ function reconnectDelay(n) { return Math.min(15000, 1000 * Math.pow(2, Math.max(
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { log("Journal copié"); }, function () { log("Copie impossible"); });
   };
 
-  if (!navigator.bluetooth) { $("nobt").hidden = false; $("p-connect").disabled = true; $("h-connect").disabled = true; log("Web Bluetooth indisponible dans ce navigateur"); }
+  function btReady() { return !!(navigator.bluetooth && navigator.bluetooth.requestDevice); }
+  function showStatus() {
+    var ok = btReady();
+    $("bt-status").textContent = ok ? "Bluetooth : disponible" : "Bluetooth : indisponible dans ce navigateur";
+    $("bt-status").style.color = ok ? "#6ee7a0" : "#f5a05c";
+    $("nobt").hidden = ok;
+    return ok;
+  }
+  showStatus();
+  window.addEventListener("load", showStatus);
+  setTimeout(showStatus, 1000);
+  setTimeout(showStatus, 3000);
+  log("Navigateur : " + navigator.userAgent.slice(0, 120));
 
   var vals = { w: { v: null, at: 0 }, c: { v: null, at: 0 }, b: { v: null, at: 0 } };
   function setVal(k, v) { if (v === null || v === undefined) return; vals[k].v = v; vals[k].at = Date.now(); }
@@ -180,12 +195,16 @@ function reconnectDelay(n) { return Math.min(15000, 1000 * Math.pow(2, Math.max(
     this.cadence = new CrankCadence(); this.control = null; this.ergWatts = null;
   }
   Link.prototype.state = function (txt, cls) { var p = $(this.ui.state); p.textContent = txt; p.className = "pill " + (cls || ""); };
-  Link.prototype.pick = function () {
+  Link.prototype.pick = function (all) {
     var self = this;
-    var opts = this.kind === "hr"
+    log("Bouton touché : ouverture de la liste Bluetooth…");
+    if (!showStatus()) { log("Impossible : ce navigateur n'a pas le Bluetooth. Ouvre la page dans Bluefy."); return Promise.resolve(); }
+    var opts = all ? { acceptAllDevices: true, optionalServices: [HR, CP, FTMS] } : this.kind === "hr"
       ? { filters: [{ services: [HR] }] }
       : { filters: [{ services: [FTMS] }, { services: [CP] }], optionalServices: [CP, FTMS] };
-    return navigator.bluetooth.requestDevice(opts).then(function (d) {
+    var req;
+    try { req = navigator.bluetooth.requestDevice(opts); } catch (e) { log("Erreur à l'ouverture : " + e.message); return Promise.resolve(); }
+    return req.then(function (d) {
       self.device = d; self.closed = false; self.attempt = 0;
       $(self.ui.name).textContent = d.name || "Capteur sans nom";
       d.addEventListener("gattserverdisconnected", function () { self.dropped(); });
@@ -205,7 +224,7 @@ function reconnectDelay(n) { return Math.min(15000, 1000 * Math.pow(2, Math.max(
     }).catch(function (e) { log("Erreur : " + e.message); self.dropped(); });
   };
   Link.prototype.subHr = function (server) {
-    return server.getPrimaryService(HR).then(function (s) { return s.getCharacteristic(0x2a37); }).then(function (c) {
+    return server.getPrimaryService(HR).then(function (s) { return s.getCharacteristic(U(0x2a37)); }).then(function (c) {
       c.addEventListener("characteristicvaluechanged", function (ev) { setVal("b", parseHeartRate(new Uint8Array(ev.target.value.buffer))); });
       return c.startNotifications();
     });
@@ -220,14 +239,14 @@ function reconnectDelay(n) { return Math.min(15000, 1000 * Math.pow(2, Math.max(
       var jobs = [];
       if (hasF) {
         jobs.push(server.getPrimaryService(FTMS).then(function (s) {
-          return s.getCharacteristic(0x2ad2).then(function (c) {
+          return s.getCharacteristic(U(0x2ad2)).then(function (c) {
             c.addEventListener("characteristicvaluechanged", function (ev) {
               var x = parseBike(new Uint8Array(ev.target.value.buffer));
               setVal("w", x.powerW); setVal("c", x.cadenceRpm);
             });
             return c.startNotifications();
           }).then(function () {
-            return s.getCharacteristic(0x2ad9).then(function (cp) {
+            return s.getCharacteristic(U(0x2ad9)).then(function (cp) {
               self.control = cp;
               cp.addEventListener("characteristicvaluechanged", function (ev) {
                 var b = new Uint8Array(ev.target.value.buffer);
@@ -238,7 +257,7 @@ function reconnectDelay(n) { return Math.min(15000, 1000 * Math.pow(2, Math.max(
           });
         }));
       } else if (hasC) {
-        jobs.push(server.getPrimaryService(CP).then(function (s) { return s.getCharacteristic(0x2a63); }).then(function (c) {
+        jobs.push(server.getPrimaryService(CP).then(function (s) { return s.getCharacteristic(U(0x2a63)); }).then(function (c) {
           c.addEventListener("characteristicvaluechanged", function (ev) {
             var b = new Uint8Array(ev.target.value.buffer), crank = parseCrank(b);
             setVal("w", parseCyclingPower(b));
@@ -293,8 +312,9 @@ function reconnectDelay(n) { return Math.min(15000, 1000 * Math.pow(2, Math.max(
 
   var power = new Link("power", { state: "p-state", name: "p-name", connect: "p-connect", disc: "p-disc" });
   var hr = new Link("hr", { state: "h-state", name: "h-name", connect: "h-connect", disc: "h-disc" });
-  $("p-connect").onclick = function () { power.pick(); };
-  $("h-connect").onclick = function () { hr.pick(); };
+  $("p-connect").onclick = function () { power.pick(false); };
+  $("p-all").onclick = function () { power.pick(true); };
+  $("h-connect").onclick = function () { hr.pick(false); };
   $("p-disc").onclick = function () { power.disconnect(); };
   $("h-disc").onclick = function () { hr.disconnect(); };
   $("erg-off").onclick = function () { power.ergOff(); };

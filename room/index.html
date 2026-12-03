@@ -150,6 +150,18 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
 .sheet .chat{max-height:40vh}
 .sdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--none);margin-left:4px}.sdot.ok{background:var(--on)}.sdot.part{background:var(--over)}
 .rc.talking .mici svg{stroke:#86efac;background:#0f2a1c}.rc.talking{box-shadow:0 0 0 3px rgba(34,165,91,.6)}.rc.talking .chip{background:#0f2a1c;color:#86efac}
+
+/* co-coach */
+#cues{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
+#cues li.cue{display:grid;grid-template-columns:6px minmax(0,1fr);gap:10px;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+#cues li.cue>i{border-radius:3px;background:#5b6b80}#cues li.cue.hr>i{background:#e03b3b}#cues li.cue.nodata>i{background:#93a3b8}#cues li.cue.ftp_high>i,#cues li.cue.under>i{background:#ea6a12}#cues li.cue.over>i{background:#e8b400}#cues li.cue.cadence>i{background:#3b82f6}#cues li.cue.praise>i{background:#22a55b}
+#cues .ct{font-size:15px;font-weight:600}#cues .cm{font-size:13px;color:var(--mute);margin-top:2px}
+#cues .ca{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}#cues .ca button{min-height:34px;font-size:13px;padding:0 10px}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(640px,100%);background:#0b1622;border-left:1px solid var(--line);z-index:21;overflow:auto;padding:20px;box-shadow:-20px 0 60px rgba(0,0,0,.5)}
+.dbi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px;display:grid;gap:8px}
+.dbi textarea{min-height:200px;padding:10px;font-size:14px;line-height:1.45}
+.dbi .sent{color:#6ee7a0;font-weight:700;font-size:13px}
+#debrief-text{white-space:pre-wrap;font:15px/1.5 inherit;font-family:inherit;margin:8px 0 0}
 /* ================= COACH ================= */
 .c-grid{display:grid;gap:12px}
 @media(min-width:1100px){.c-grid{grid-template-columns:300px minmax(0,1fr)}}
@@ -301,6 +313,10 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
     <div class="row" style="padding-top:8px;justify-content:space-between"><span class="small muted">My intensity</span><div class="row" style="flex-wrap:nowrap"><button id="m-down" aria-label="Lower my intensity">− 5%</button><b id="r-mult" style="min-width:52px;text-align:center">100%</b><button id="m-up" aria-label="Raise my intensity">+ 5%</button></div></div>
     <div style="margin-top:12px"><span class="lab">Invite a friend</span><div class="share" id="share-url"></div><button id="share-btn">Copy link</button></div>
   </div>
+  <div class="sheet" id="debrief-sheet" hidden role="dialog" aria-label="Your debrief">
+    <div class="row" style="justify-content:space-between"><span class="lab">Your debrief</span><button id="debrief-close">Close</button></div>
+    <pre id="debrief-text"></pre>
+  </div>
   <div id="cel" hidden role="status"><div class="lab" id="cel-title"></div><div id="cel-pct">--</div><div class="small muted" id="cel-sub"></div></div>
 </section>
 
@@ -348,6 +364,10 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
         <div class="prof" style="margin-top:12px"><div><div class="lab">Done</div><b id="t-done-c">0:00</b></div><div class="profbar" id="c-profile"></div><div style="text-align:right"><div class="lab">Left</div><b id="t-left-c">0:00</b></div></div>
         <div class="legend"><span><i style="background:#ff8a2a"></i>group average watts (% of each FTP)</span><span><i style="background:#ff5a5a"></i>group average heart rate</span></div>
       </div>
+      <div class="card cocoach">
+        <div class="row" style="justify-content:space-between"><span class="lab">Co-coach · who needs you now</span><button id="db-open">Debriefs</button></div>
+        <ul id="cues"><li class="muted">Suggestions appear here during work intervals.</li></ul>
+      </div>
       <p id="grid-empty">No riders yet. Share the room link: riders appear here as soon as they join, with their camera when they turn it on.</p>
       <div id="grid"></div>
     </div>
@@ -356,6 +376,7 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
   <aside id="detail" hidden aria-label="Rider details">
     <div class="row" style="justify-content:space-between"><div><div class="lab">Rider</div><div style="font-size:24px;font-weight:800" id="d-name"></div><div class="small muted" id="d-meta"></div></div><button id="d-close">Close</button></div>
     <div id="d-tip"></div>
+    <div class="row" style="margin-bottom:8px"><button class="p" id="d-debrief">Review this rider's debrief</button></div>
     <div id="d-kv"></div>
     <canvas id="d-chart"></canvas>
     <div id="d-zones"></div><div class="small muted" id="d-zl" style="margin-top:4px"></div>
@@ -364,10 +385,16 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
     <div class="row" style="flex-wrap:nowrap"><input id="d-text" maxlength="120" placeholder="Relax your shoulders, smooth pedaling"><button class="p" id="d-send">Send</button></div>
     <div class="row" style="margin-top:8px"><button id="d-cheer">Send a cheer</button></div>
   </aside>
+  <aside id="debriefs" class="drawer" hidden aria-label="Debriefs">
+    <div class="row" style="justify-content:space-between"><div><div class="lab">Co-coach</div><div style="font-size:24px;font-weight:800">Session debriefs</div><div class="small muted">Written from each rider's data. Edit anything, then send.</div></div><button id="db-close">Close</button></div>
+    <div class="row" style="margin:12px 0"><button class="p" id="db-all">Send all unsent</button></div>
+    <div id="db-list"></div>
+  </aside>
 </section>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
 <script src="../ble.js"></script>
+<script src="cocoach.js"></script>
 <script src="room.js"></script>
 </body>
 </html>

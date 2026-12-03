@@ -158,6 +158,11 @@
       msg: function (p) { if (p && p.text && (!p.to || p.to === me.id)) toast((p.to ? "Private · " : "") + String(p.from || "Coach").slice(0, 20) + ": " + String(p.text).slice(0, 140), "coach"); },
       chat: function (p) { if (p && p.text) addChat(p); },
       cheer: function (p) { if (p && p.to === me.id) { toast(String(p.from || "Coach").slice(0, 20) + " cheers you on!", "cheer"); floatReact("clap", String(p.from || "Coach")); vibrate([60, 40, 60]); } },
+      debrief: function (p) {
+        if (!p || p.to !== me.id || me.role === "coach") return;
+        $("debrief-text").textContent = String(p.text || "").slice(0, 3000);
+        $("debrief-sheet").hidden = false; toast("Your coach sent your debrief", "coach");
+      },
       adj: function (p) { if (p && p.to === me.id && me.role !== "coach") { myMult = Math.max(70, Math.min(130, +p.mult || 100)); lastErgTarget = null; toast("Your coach set your intensity to " + myMult + "%", "coach"); } },
       react: function (p) { if (p && REACT[p.kind]) floatReact(p.kind, String(p.from || "").slice(0, 20)); }
     };
@@ -232,6 +237,7 @@
   function initSheets() {
     $("chat-btn").onclick = function () { $("chat-sheet").hidden = false; $("set-sheet").hidden = true; unread = 0; $("chat-n").hidden = true; var l = $("chat-list"); l.scrollTop = l.scrollHeight; };
     $("chat-close").onclick = function () { $("chat-sheet").hidden = true; };
+    $("debrief-close").onclick = function () { $("debrief-sheet").hidden = true; };
     $("gear").hidden = false;
     $("gear").onclick = function () { $("set-sheet").hidden = !$("set-sheet").hidden; $("chat-sheet").hidden = true; };
     $("set-close").onclick = function () { $("set-sheet").hidden = true; };
@@ -834,7 +840,8 @@
       var cls = bandClass(x.r == null ? null : x.r / 100, x.pct);
       return "<tr><td>" + esc(x.name) + "</td><td>" + x.t + " W</td><td>" + x.w + " W</td><td class=\"" + cls + "\">" + (x.r == null ? "--" : x.r + "%") + "</td><td>" + (x.hr || "--") + "</td><td>" + (x.cad || "--") + "</td></tr>";
     }).join("");
-    $("d-tip").textContent = tipFor(r, s, rows);
+    var db = window.CoCoach && session.steps ? window.CoCoach.debrief(r, session.steps, me.name) : null;
+    $("d-tip").textContent = db ? db.head + (db.ftpNote ? ". " + db.ftpNote : "") + " Next: " + db.tip : tipFor(r, s, rows);
   }
   function tipFor(r, s, rows) {
     if (!s || !rows.length) return "Data appears as soon as the rider pedals during the session.";
@@ -883,7 +890,92 @@
     if (session.running && e >= totalOf(session.steps)) { session.elapsed = totalOf(session.steps); session.running = false; }
     send("state", { plan: session.plan, elapsed: elapsedNow(), running: session.running, mult: session.mult, coach: me.name, live: !!rtc.local, cam: rtc.camOn, cid: me.id });
   }
+  // ---------- co-coach: live cues and debriefs ----------
+  var cool = {}, cueSig = null, drafts = {}, sentDb = {}, autoOpened = false;
+  function coachCues() {
+    if (!window.CoCoach) return;
+    var now = Date.now(), c = current();
+    var list = Object.keys(riders).filter(function (id) { return now - (riders[id].at || 0) < 20000; }).map(function (id) {
+      var r = riders[id];
+      return { id: id, name: r.name, ftp: r.ftp, maxhr: r.maxhr, mult: r.mult, log: r.log || [], hr: r.hr, cad: r.cad, stale: session.running && now - (r.at || 0) > 8000 };
+    });
+    var cs = c && !c.done ? window.CoCoach.cues(list, { steps: session.steps, cur: c, running: session.running }) : [];
+    cs = cs.filter(function (x) { return !(cool[x.id + ":" + x.type] > now) && !(cool[x.id + ":*"] > now); }).slice(0, 4);
+    var sig = cs.map(function (x) { return x.id + x.type + x.text; }).join("|");
+    if (sig === cueSig) return;
+    cueSig = sig;
+    var ul = $("cues");
+    if (!cs.length) { ul.innerHTML = '<li class="muted">' + (c && c.step && c.step.pct >= 75 ? "Everyone is on track." : "Suggestions appear here during work intervals.") + "</li>"; return; }
+    ul.innerHTML = cs.map(function (x) {
+      var n = esc(String(x.name).split(" ")[0]), b = "";
+      if (x.action === "msg" && x.msg) b += '<button class="p" data-cue="msg">Send to ' + n + "</button>";
+      if (x.action === "down") b += '<button class="p" data-cue="down">−5% for ' + n + "</button>";
+      b += '<button data-cue="cheer">Cheer</button><button data-cue="dismiss">Dismiss</button>';
+      return '<li class="cue ' + x.type + '" data-id="' + esc(x.id) + '" data-type="' + x.type + '" data-msg="' + esc(x.msg || "") + '"><i></i><div><div class="ct">' + esc(x.text) + "</div>" +
+        (x.msg ? '<div class="cm">Message: “' + esc(x.msg) + "”</div>" : "") + '<div class="ca">' + b + "</div></div></li>";
+    }).join("");
+  }
+  function cueAction(ev) {
+    var b = ev.target.closest("button[data-cue]"), li = ev.target.closest("li.cue"); if (!b || !li) return;
+    var id = li.getAttribute("data-id"), type = li.getAttribute("data-type"), msg = li.getAttribute("data-msg"), r = riders[id], a = b.getAttribute("data-cue"), now = Date.now();
+    if (!r) return;
+    if (a === "msg") { send("msg", { to: id, text: msg, from: me.name || "Coach" }); toast("Sent to " + r.name + ": " + msg); cool[id + ":" + type] = now + 120000; }
+    else if (a === "down") {
+      r.mult = Math.max(70, (r.mult || 100) - 5); send("adj", { to: id, mult: r.mult });
+      if (msg) send("msg", { to: id, text: msg, from: me.name || "Coach" });
+      toast(r.name + "'s intensity: " + r.mult + "%"); cool[id + ":*"] = now + 180000;
+    }
+    else if (a === "cheer") { send("cheer", { to: id, from: me.name || "Coach" }); toast("Cheer sent to " + r.name); cool[id + ":" + type] = now + 300000; }
+    else { cool[id + ":" + type] = now + 180000; }
+    cueSig = null; coachCues();
+  }
+  function renderDebriefs(focusId) {
+    if (!window.CoCoach || !session.steps) { $("db-list").innerHTML = '<p class="muted">Start a session first: debriefs are written from each rider\'s data.</p>'; return; }
+    var ids = Object.keys(riders).filter(function (id) { return (riders[id].log || []).length; });
+    if (!ids.length) { $("db-list").innerHTML = '<p class="muted">No rider data yet.</p>'; return; }
+    $("db-list").innerHTML = "";
+    ids.forEach(function (id) {
+      var r = riders[id], d = window.CoCoach.debrief(r, session.steps, me.name);
+      var box = document.createElement("div"); box.className = "dbi"; box.id = "dbi-" + id;
+      var h = document.createElement("div"); h.innerHTML = "<b></b><div class=\"small muted\"></div>";
+      h.querySelector("b").textContent = r.name; h.querySelector("div").textContent = d.head;
+      var ta = document.createElement("textarea"); ta.id = "db-text-" + id; ta.value = drafts[id] != null ? drafts[id] : d.text; ta.setAttribute("aria-label", "Debrief for " + r.name);
+      ta.oninput = function () { drafts[id] = ta.value; };
+      var row = document.createElement("div"); row.className = "row";
+      var btn = document.createElement("button"); btn.className = "p"; btn.textContent = sentDb[id] ? "Send again" : "Send to " + r.name;
+      var st = document.createElement("span"); st.className = "sent"; st.textContent = sentDb[id] ? "Sent" : "";
+      btn.onclick = function () { sendDebrief(id, ta.value); btn.textContent = "Send again"; st.textContent = "Sent"; };
+      row.appendChild(btn); row.appendChild(st);
+      box.appendChild(h); box.appendChild(ta); box.appendChild(row);
+      $("db-list").appendChild(box);
+    });
+    if (focusId && $("dbi-" + focusId)) $("dbi-" + focusId).scrollIntoView({ block: "start" });
+  }
+  function sendDebrief(id, text) {
+    text = String(text || "").trim(); if (!text) return;
+    send("debrief", { to: id, text: text.slice(0, 3000), from: me.name || "Coach" });
+    sentDb[id] = true; toast("Debrief sent to " + (riders[id] ? riders[id].name : "rider"));
+  }
+  function openDebriefs(focusId) { $("debriefs").hidden = false; renderDebriefs(focusId); }
+  function initCoCoach() {
+    $("cues").onclick = cueAction;
+    $("db-open").onclick = function () { openDebriefs(); };
+    $("db-close").onclick = function () { $("debriefs").hidden = true; };
+    $("db-all").onclick = function () {
+      var n = 0;
+      [].forEach.call(document.querySelectorAll("#db-list textarea"), function (ta) { var id = ta.id.slice(8); if (!sentDb[id]) { sendDebrief(id, ta.value); n++; } });
+      renderDebriefs(); toast(n ? n + " debriefs sent" : "All debriefs were already sent");
+    };
+    $("d-debrief").onclick = function () { var id = selected; closeDetail(); openDebriefs(id); };
+    setInterval(function () {
+      coachCues();
+      var c = current();
+      if (c && c.done && !autoOpened && Object.keys(riders).length) { autoOpened = true; openDebriefs(); toast("Session complete: review and send the debriefs"); }
+      if (c && !c.done) autoOpened = false;
+    }, 2000);
+  }
   function initCoach() {
+    initCoCoach();
     var sel = $("c-plan");
     sel.innerHTML = Object.keys(PLANS).map(function (k) { return '<option value="' + k + '">' + PLANS[k].name + "</option>"; }).join("");
     function load(k) { session.plan = k; session.steps = steps(k); session.elapsed = 0; delete $("c-profile").dataset.plan; Object.keys(riders).forEach(function (id) { riders[id].log = []; }); }
@@ -916,7 +1008,7 @@
     $("d-close").onclick = closeDetail;
     $("d-send").onclick = function () { var t = $("d-text").value.trim(); if (!t || !selected) return; send("msg", { to: selected, text: t, from: me.name || "Coach" }); toast("Sent to " + riders[selected].name + ": " + t); $("d-text").value = ""; };
     $("d-cheer").onclick = function () { if (selected) { send("cheer", { to: selected, from: me.name || "Coach" }); toast("Cheer sent"); } };
-    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && selected) closeDetail(); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") { if (selected) closeDetail(); $("debriefs").hidden = true; } });
     coachMediaUi();
   }
 

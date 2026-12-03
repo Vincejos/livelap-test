@@ -35,7 +35,7 @@
   // -> "easy" | "settle" | "feel" (no HR) | "on" | "build" | "high"
   function state(step, into, hr, maxhr) {
     if (!step) return "feel";
-    if (step.pct < 75) return "easy";
+    if (step.work === false || (step.work == null && step.pct < 75)) return "easy";
     var lv = level(step.pct), r = hrRange(lv, maxhr);
     if (!hr || !r) return "feel";
     if (into < Math.min(HR_LAG_S, step.dur * 0.5)) return "settle";

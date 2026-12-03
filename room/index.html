@@ -221,6 +221,7 @@ body.feel #join .feel-only{display:block!important}
 .rpe{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:12px}
 .rpe button{padding:8px 0;min-height:40px;font-weight:800}
 #cel-pct.word{font-size:44px}
+.cue-line{display:inline-block;margin-top:6px;font-size:14px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;color:#07101a;background:#bcd6ff;border-radius:999px;padding:3px 10px}
 .testlink{display:inline-block;margin-top:6px;font-size:14px;font-weight:600;color:#fbbf8a}
 </style>
 </head>
@@ -283,6 +284,7 @@ body.feel #join .feel-only{display:block!important}
         <div id="wait"><p class="lab">Waiting</p><p style="font-size:20px;margin:6px 0">Waiting for the coach to start. Connect your sensors with the gear button meanwhile.</p></div>
         <div id="ride" hidden>
           <div class="top-line"><span class="lab" id="r-iname">--</span><span class="zone" id="r-zone">--</span></div>
+          <div class="cue-line" id="r-cue" hidden></div>
           <div id="r-count">--:--</div>
           <div class="iprog"><i id="r-iprog"></i></div>
           <div class="small muted" id="r-next"></div>
@@ -295,7 +297,7 @@ body.feel #join .feel-only{display:block!important}
             <div class="side">
               <span class="state" id="r-state">--</span>
               <div class="chipstat"><small id="r-hrz">heart rate</small><b id="r-hr">--</b> <span class="small muted">bpm</span></div>
-              <div class="chipstat"><small>cadence</small><b id="r-cad">--</b> <span class="small muted">rpm</span></div>
+              <div class="chipstat"><small id="r-cadt">cadence</small><b id="r-cad">--</b> <span class="small muted">rpm</span></div>
             </div>
           </div>
           <div class="pts"><div><span class="lab">Lap points</span><div id="r-pts">0</div></div><div id="r-streak">on target = points</div></div>
@@ -308,6 +310,7 @@ body.feel #join .feel-only{display:block!important}
           <div class="prof" style="margin-top:12px"><div><div class="lab">Done</div><b id="t-done">0:00</b></div><div class="profbar" id="r-profile"></div><div style="text-align:right"><div class="lab">Left</div><b id="t-left">0:00</b></div></div>
           <div class="legend"><span class="pw-only"><i style="background:#ff8a2a"></i>your watts</span><span><i style="background:#ff5a5a"></i>heart rate</span><span><i style="background:#5683bd;height:8px"></i>targets</span></div>
           <div class="small muted" id="r-coach" style="margin-top:6px"></div>
+          <div class="small" id="r-notes" style="margin-top:4px;color:#bcd6ff"></div>
           <div class="small muted" id="r-bal"></div>
         </div>
       </div>
@@ -352,6 +355,8 @@ body.feel #join .feel-only{display:block!important}
         <div id="c-count">--:--</div>
         <div class="muted small" id="c-next"></div>
         <label for="c-plan">Workout</label><select id="c-plan"></select>
+        <div id="c-refw" hidden><label for="c-ref">Watts written for an FTP of</label><input id="c-ref" inputmode="numeric" value="280"><p class="small muted" style="margin:4px 0 0">Each rider gets the session scaled to their own FTP.</p></div>
+        <p class="small" id="c-notes" style="margin:8px 0 0;color:#bcd6ff"></p>
         <div class="row" style="margin-top:10px"><button class="p" id="c-start" style="flex:1">Start session</button></div>
         <div class="row" style="margin-top:8px"><button id="c-add" style="flex:1">+30 s</button><button id="c-skip" style="flex:1">Skip</button></div>
         <div class="row" style="margin-top:8px"><button id="c-down" style="flex:1">All −5%</button><span id="c-mult" style="min-width:52px;text-align:center;font-weight:700">100%</span><button id="c-up" style="flex:1">All +5%</button></div>

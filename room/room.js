@@ -43,7 +43,40 @@
       [1, 2, 3, 4, 5, 6].reduce(function (a, i) { return a.concat([["VO2max " + i + "/6", 115, 120], ["Recovery", 50, 120]]); }, []),
       [["Cool-down", 50, 300]]) }
   };
-  function steps(key) { return (PLANS[key] || PLANS.quick).steps.map(function (s) { return { name: s[0], pct: s[1], dur: s[2] }; }); }
+  // A coach's own session, written in watts for one rider (ref = that rider's FTP). Riders with another FTP get the
+  // same session scaled to theirs. Each block: name, watts [low, high], duration (s), cadence [low, high], cue.
+  PLANS.aeroforce = { name: "Aero tempo + force · 60 min", ref: 280,
+    notes: "Drink 29 oz (850 mL) during the session. Shift gears to hit both the cadence and the power ranges.",
+    steps: [].concat(
+      [["Warm-up 1/4", [70, 80], 150, [80, 85]], ["Warm-up 2/4", [100, 110], 150, [85, 90]], ["Warm-up 3/4", [130, 140], 300, [85, 90]], ["Warm-up 4/4", [160, 170], 300, [85, 90]]],
+      [["Aero tempo", [200, 210], 360, [80, 85], "Aero position", 1], ["Aero surge", [260, 270], 120, [90, 95], "Aero position", 1], ["Easy", [160, 170], 120, [80, 85], "Sit up"]],
+      [1, 2].reduce(function (a, k) {
+        return a.concat([["Force " + k + "/2 · block 1", [200, 210], 120, [70, 75], "Sit up, big gear", 1], ["Force " + k + "/2 · block 2", [240, 250], 120, [70, 75], "Sit up, big gear", 1],
+          ["Force " + k + "/2 · block 3", [200, 210], 120, [70, 75], "Sit up, big gear", 1], ["Force " + k + "/2 · block 4", [260, 270], 120, [70, 75], "Sit up, big gear", 1], ["Easy", [160, 170], 120, [80, 85], "Sit up"]]);
+      }, []),
+      [["Aero tempo", [200, 210], 360, [80, 85], "Aero position", 1], ["Aero surge", [260, 270], 120, [90, 95], "Aero position", 1], ["Easy", [160, 170], 120, [80, 85], "Sit up"]],
+      [["Cool-down 1/2", [130, 140], 150, [80, 85]], ["Cool-down 2/2", [100, 110], 150, [85, 90]]]) };
+  function steps(key, ref) {
+    var P = PLANS[key] || PLANS.quick;
+    if (!P.ref) return P.steps.map(function (s) { return { name: s[0], pct: s[1], dur: s[2] }; });
+    ref = +ref || P.ref;
+    return P.steps.map(function (s) {
+      var o = { name: s[0], pct: (s[1][0] + s[1][1]) / 2 / ref * 100, lo: s[1][0] / ref * 100, hi: s[1][1] / ref * 100, dur: s[2] };
+      if (s[3]) o.cad = s[3]; if (s[4]) o.cue = s[4]; o.work = !!s[5];
+      return o;
+    });
+  }
+  // intensity used for judging: a coach's session says which blocks are work, whatever their % of FTP
+  function wp(step) { return !step ? null : step.work === true ? Math.max(75, step.pct) : step.work === false ? Math.min(74, step.pct) : step.pct; }
+  function planNotes(key) { return (PLANS[key] && PLANS[key].notes) || ""; }
+  // watts for one rider: "200–210" for a range, "205" for a single target
+  function wTxt(step, ftp, mult) {
+    if (!step) return "--";
+    var f = ftp * mult;
+    if (step.lo != null) return Math.round(step.lo / 100 * f) + "–" + Math.round(step.hi / 100 * f);
+    return String(Math.round(step.pct / 100 * f));
+  }
+  function cadTxt(step) { return step && step.cad ? step.cad[0] + "–" + step.cad[1] + " rpm" : ""; }
   function totalOf(st) { return st.reduce(function (t, s) { return t + s.dur; }, 0); }
   function at(st, e) {
     var t = 0;
@@ -151,7 +184,8 @@
       },
       state: function (p) {
         if (me.role === "coach" || !p) return;
-        if (session.plan !== p.plan || (+p.elapsed || 0) < session.elapsed - 5) { session.plan = p.plan; session.steps = steps(p.plan); game.lastIdx = -1; game.ws = []; game.trace = []; game.pts = 0; game.streak = 0; }
+        if (session.ref !== (+p.ref || 0) && session.plan === p.plan) { session.ref = +p.ref || 0; session.steps = steps(p.plan, session.ref); }
+        if (session.plan !== p.plan || (+p.elapsed || 0) < session.elapsed - 5) { session.plan = p.plan; session.ref = +p.ref || 0; session.steps = steps(p.plan, session.ref); game.lastIdx = -1; game.ws = []; game.trace = []; game.pts = 0; game.streak = 0; }
         session.elapsed = +p.elapsed || 0; session.running = !!p.running; session.mult = +p.mult || 100;
         session.recvAt = Date.now(); session.coachAt = Date.now(); session.coachName = String(p.coach || "Coach").slice(0, 20);
         coachVideoInfo(p);
@@ -603,39 +637,42 @@
       $("r-count").classList.toggle("final", c.remaining <= 5 && session.running);
       $("r-iprog").style.width = Math.min(100, c.into / c.step.dur * 100) + "%";
       $("r-w").textContent = lv.rpe;
-      $("r-next").textContent = nl ? "Next · " + c.next.name + " · " + clock(c.next.dur) + " · Level " + nl.n + ", " + nl.name.toLowerCase() : "Last interval, give it all";
+      $("r-next").textContent = nl ? "Next · " + c.next.name + " · " + clock(c.next.dur) + " · Level " + nl.n + ", " + nl.name.toLowerCase() + (c.next.cad ? " · " + cadTxt(c.next) : "") : "Last interval, give it all";
       var fl = { easy: "Easy · " + lv.talk.toLowerCase(), settle: lv.talk + (band ? " · aim " + band : ""), feel: lv.talk, on: "Right in the zone · " + band, build: "A little more · aim " + band, high: "Ease off a little · aim " + band }[fs];
       if (!session.running) fl = "Paused by the coach";
       $("r-state").textContent = fl; $("r-state").className = "state " + fs;
       ring(c.into / c.step.dur * 1.5, fs);
     } else {
-      $("r-iname").textContent = c.step.name + " · " + c.step.pct + "% FTP";
+      $("r-iname").textContent = c.step.name + " · " + Math.round(c.step.pct) + "% FTP";
       $("r-zone").textContent = ZN[zi]; $("r-zone").style.background = ZC[zi];
       $("r-count").textContent = clock(c.remaining);
       $("r-count").classList.toggle("final", c.remaining <= 5 && session.running);
       $("r-iprog").style.width = Math.min(100, c.into / c.step.dur * 100) + "%";
-      $("r-target").textContent = c.target;
-      $("r-next").textContent = c.next ? "Next · " + c.next.name + " · " + clock(c.next.dur) + " · " + Math.round(c.next.pct / 100 * me.ftp * session.mult / 100 * myMult / 100) + " W" : "Last interval, give it all";
+      $("r-target").textContent = wTxt(c.step, me.ftp, session.mult / 100 * myMult / 100);
+      $("r-next").textContent = c.next ? "Next · " + c.next.name + " · " + clock(c.next.dur) + " · " + wTxt(c.next, me.ftp, session.mult / 100 * myMult / 100) + " W" + (c.next.cad ? " · " + cadTxt(c.next) : "") : "Last interval, give it all";
       var a3 = w == null ? null : w3();
       var ratio = a3 == null ? null : a3 / c.target;
-      var st = judge(ratio, c.step.pct, c.into, w == null);
-      var label = { on: "On target", under: "Push +" + Math.max(1, Math.round(c.target - a3)) + " W", over: "Ease off −" + Math.max(1, Math.round(a3 - c.target)) + " W", easy: "Easy, recover", settle: "Settle in · " + c.target + " W", none: "No power data" }[st];
+      var st = judge(ratio, wp(c.step), c.into, w == null);
+      var label = { on: "On target", under: "Push +" + Math.max(1, Math.round(c.target - a3)) + " W", over: "Ease off −" + Math.max(1, Math.round(a3 - c.target)) + " W", easy: "Easy, recover", settle: "Settle in · " + wTxt(c.step, me.ftp, session.mult / 100 * myMult / 100) + " W", none: "No power data" }[st];
       if (!session.running) label = "Paused by the coach";
       $("r-state").textContent = label; $("r-state").className = "state " + st;
       ring(ratio == null ? 0 : ratio, st);
       if (me.mode !== "feel" && ergOn && power && power.control && c.target && c.target !== lastErgTarget && session.running) { lastErgTarget = c.target; power.setErg(c.target); }
     }
     $("r-coach").textContent = "with " + (session.coachName || "Coach");
+    $("r-cue").hidden = !(c.step && c.step.cue); $("r-cue").textContent = c.step && c.step.cue ? c.step.cue : "";
+    $("r-cadt").textContent = c.step && c.step.cad ? "cadence · target " + cadTxt(c.step) : "cadence";
+    $("r-notes").textContent = planNotes(session.plan);
     // essentials on top of the coach video
     if (c.done) { $("o-iname").textContent = "Session complete"; $("o-count").textContent = ""; $("o-state").hidden = true; }
     else {
-      $("o-iname").textContent = c.step.name + " · " + (me.mode === "feel" ? "Level " + EF.level(c.step.pct).n : c.step.pct + "%");
+      $("o-iname").textContent = c.step.name + " · " + (me.mode === "feel" ? "Level " + EF.level(c.step.pct).n : Math.round(c.step.pct) + "%") + (c.step.cue ? " · " + c.step.cue : "");
       $("o-lv").textContent = "L" + EF.level(c.step.pct).n; $("o-rpe").textContent = EF.level(c.step.pct).rpe + "/10";
       $("o-count").textContent = clock(c.remaining);
       $("o-state").hidden = false; $("o-state").textContent = $("r-state").textContent; $("o-state").className = $("r-state").className;
     }
     $("o-w").textContent = w == null ? "--" : Math.round(w3() || w);
-    $("o-target").textContent = c.target || "--";
+    $("o-target").textContent = c.step ? wTxt(c.step, me.ftp, session.mult / 100 * myMult / 100) : "--";
     renderProfile($("r-profile"), c, game.trace);
     renderBoard(w, c);
   }
@@ -673,7 +710,7 @@
     var keep = {};
     rows.forEach(function (r, i) {
       var t = tileFor(r.tile); keep[t.id] = 1;
-      var prev = lastRanks[r.id], cls = bandClass(r.pct, c.step ? c.step.pct : null);
+      var prev = lastRanks[r.id], cls = bandClass(r.pct, c.step ? wp(c.step) : null);
       t.className = "pt" + (r.you ? " you" : "") + (cls ? " " + cls : "") + (t.classList.contains("cam") ? " cam" : "");
       t.style.order = String(i);
       var ini = t.querySelector(".ini"); ini.textContent = initials(r.name); ini.style.background = ZC[(r.name.charCodeAt(0) || 0) % 6];
@@ -693,12 +730,12 @@
     var w = stale(live.wAt) ? null : live.w;
     if (c.done) { celebrate(); return; }
     if (game.lastIdx !== -1 && c.i !== game.lastIdx) celebrate();
-    if (c.i !== game.lastIdx) { game.lastIdx = c.i; game.stepLog = []; game.stepPct = c.step.pct; game.stepName = c.step.name; vibrate(120); beep(880, 0.2); }
+    if (c.i !== game.lastIdx) { game.lastIdx = c.i; game.stepLog = []; game.stepPct = wp(c.step); game.stepLv = c.step.pct; game.stepName = c.step.name; vibrate(120); beep(880, 0.2); }
     if (c.remaining <= 3.5 && c.remaining > 0.5) beep(660, 0.08);
     var a3 = w == null ? null : w3();
     var ratio = a3 == null ? null : a3 / c.target;
     var hrNow = stale(live.bpmAt) ? null : live.bpm;
-    var st = me.mode === "feel" ? EF.state(c.step, c.into, hrNow, me.maxhr) : judge(ratio, c.step.pct, c.into, w == null);
+    var st = me.mode === "feel" ? EF.state(c.step, c.into, hrNow, me.maxhr) : judge(ratio, wp(c.step), c.into, w == null);
     game.ws.push(w || 0);
     game.trace.push({ e: c.elapsed, p: w == null ? null : w / me.ftp * 100, hr: hrNow });
     if (game.trace.length > 7200) game.trace.shift();
@@ -716,7 +753,7 @@
     game.rpeFor = game.lastIdx;
     if (me.mode === "feel") {
       $("cel-pct").textContent = "Done"; $("cel-pct").className = "word";
-      $("cel-sub").textContent = "Level " + EF.level(game.stepPct).n + " completed · tap your effort for +" + EF.RPE_BONUS + " points";
+      $("cel-sub").textContent = "Level " + EF.level(game.stepLv).n + " completed · tap your effort for +" + EF.RPE_BONUS + " points";
       pct = 100;
     } else {
       $("cel-pct").textContent = pct + "%"; $("cel-pct").className = "";
@@ -759,7 +796,7 @@
       var s = session.steps[x.i]; if (!s || !x.t) return null;
       var win = r.log.slice(Math.max(0, k - 2), k + 1).filter(function (y) { return y.w != null; });
       var a3 = win.length ? avg(win.map(function (y) { return y.w; })) : null;
-      return judge(a3 == null ? null : a3 / x.t, s.pct, x.into, x.w == null);
+      return judge(a3 == null ? null : a3 / x.t, wp(s), x.into, x.w == null);
     }).filter(function (st) { return st === "on" || st === "under" || st === "over" || st === "none"; });
     var work = judged, onT = judged.filter(function (st) { return st === "on"; }).length;
     var zones = [0, 0, 0, 0, 0, 0]; ws.forEach(function (w) { zones[zoneIdx(w / r.ftp * 100)]++; });
@@ -776,7 +813,7 @@
       if (!xs.length) return null;
       var aw = avg(xs.map(function (x) { return x.w || 0; })), at_ = avg(xs.map(function (x) { return x.t; }));
       var hr = xs.filter(function (x) { return x.hr; }).map(function (x) { return x.hr; }), cd = xs.filter(function (x) { return x.cad; }).map(function (x) { return x.cad; });
-      return { rpe: r.rpe && r.rpe[i], lv: EF.level(s.pct).n, name: s.name, pct: s.pct, t: Math.round(at_), w: Math.round(aw), r: at_ ? Math.round(aw / at_ * 100) : null, hr: hr.length ? Math.round(avg(hr)) : null, cad: cd.length ? Math.round(avg(cd)) : null };
+      return { rpe: r.rpe && r.rpe[i], lv: EF.level(s.pct).n, name: s.name, pct: wp(s), t: Math.round(at_), w: Math.round(aw), r: at_ ? Math.round(aw / at_ * 100) : null, hr: hr.length ? Math.round(avg(hr)) : null, cad: cd.length ? Math.round(avg(cd)) : null };
     }).filter(Boolean);
   }
   function ensureCard(id) {
@@ -819,8 +856,8 @@
     $("c-start").textContent = !session.steps || (!session.running && elapsedNow() === 0) ? "Start session" : session.running ? "Pause" : (c && c.done ? "Restart" : "Resume");
     $("c-mult").textContent = session.mult + "%";
     if (c && !c.done) {
-      $("c-iname").textContent = c.step.name + " · " + c.step.pct + "% FTP · L" + EF.level(c.step.pct).n; $("c-count").textContent = clock(c.remaining);
-      $("c-next").textContent = c.next ? "Next · " + c.next.name + " · " + clock(c.next.dur) + " · " + c.next.pct + "% FTP · L" + EF.level(c.next.pct).n : "Last interval";
+      $("c-iname").textContent = c.step.name + " · " + Math.round(c.step.pct) + "% FTP · L" + EF.level(c.step.pct).n + (c.step.cad ? " · " + cadTxt(c.step) : "") + (c.step.cue ? " · " + c.step.cue : ""); $("c-count").textContent = clock(c.remaining);
+      $("c-next").textContent = c.next ? "Next · " + c.next.name + " · " + clock(c.next.dur) + " · " + Math.round(c.next.pct) + "% FTP · L" + EF.level(c.next.pct).n : "Last interval";
     } else if (c && c.done) { $("c-iname").textContent = "Session complete"; $("c-count").textContent = "0:00"; $("c-next").textContent = "Open a rider's details for the debrief."; }
     else { $("c-iname").textContent = "Not started"; $("c-count").textContent = "--:--"; $("c-next").textContent = "Pick a workout, share the link, then start."; }
     if (c) renderProfile($("c-profile"), c, groupTrace());
@@ -832,7 +869,7 @@
       var ratio = a != null && t ? a / t : null;
       var feel = r.mode === "feel";
       var st = feel ? (isStale ? "none" : c && c.step ? EF.state(c.step, c.into, r.hr, r.maxhr) : "easy")
-        : c && c.step ? judge(ratio, c.step.pct, c.into, isStale || r.w == null) : (isStale ? "none" : "easy");
+        : c && c.step ? judge(ratio, wp(c.step), c.into, isStale || r.w == null) : (isStale ? "none" : "easy");
       var hrHigh = r.maxhr && r.hr && r.hr >= 0.95 * r.maxhr;
       counts[st]++;
       var s = r.log && r.log.length ? riderStats(r) : null;
@@ -866,7 +903,7 @@
     });
     Object.keys(riders).forEach(function (id) { if (ids.indexOf(id) < 0) { var el = $("rc-" + id); if (el) el.remove(); } });
     $("grid-empty").hidden = ids.length > 0;
-    var easy = c && c.step && c.step.pct < 75;
+    var easy = c && c.step && wp(c.step) < 75;
     $("g-riders").textContent = ids.length;
     $("g-on").textContent = easy ? "easy" : counts.on + " / " + ids.length;
     $("g-comp").textContent = comps.length ? Math.round(avg(comps)) + "%" : "--";
@@ -940,7 +977,7 @@
     if (!session.steps) return;
     var e = elapsedNow();
     if (session.running && e >= totalOf(session.steps)) { session.elapsed = totalOf(session.steps); session.running = false; }
-    send("state", { plan: session.plan, elapsed: elapsedNow(), running: session.running, mult: session.mult, coach: me.name, live: !!rtc.local, cam: rtc.camOn, cid: me.id });
+    send("state", { plan: session.plan, ref: session.ref || 0, elapsed: elapsedNow(), running: session.running, mult: session.mult, coach: me.name, live: !!rtc.local, cam: rtc.camOn, cid: me.id });
   }
   // ---------- co-coach: live cues and debriefs ----------
   var cool = {}, cueSig = null, drafts = {}, sentDb = {}, autoOpened = false;
@@ -957,7 +994,7 @@
     if (sig === cueSig) return;
     cueSig = sig;
     var ul = $("cues");
-    if (!cs.length) { ul.innerHTML = '<li class="muted">' + (c && c.step && c.step.pct >= 75 ? "Everyone is on track." : "Suggestions appear here during work intervals.") + "</li>"; return; }
+    if (!cs.length) { ul.innerHTML = '<li class="muted">' + (c && c.step && wp(c.step) >= 75 ? "Everyone is on track." : "Suggestions appear here during work intervals.") + "</li>"; return; }
     ul.innerHTML = cs.map(function (x) {
       var n = esc(String(x.name).split(" ")[0]), b = "";
       if (x.action === "msg" && x.msg) b += '<button class="p" data-cue="msg">Send to ' + n + "</button>";
@@ -1030,7 +1067,10 @@
     initCoCoach();
     var sel = $("c-plan");
     sel.innerHTML = Object.keys(PLANS).map(function (k) { return '<option value="' + k + '">' + PLANS[k].name + "</option>"; }).join("");
-    function load(k) { session.plan = k; session.steps = steps(k); session.elapsed = 0; delete $("c-profile").dataset.plan; Object.keys(riders).forEach(function (id) { riders[id].log = []; }); }
+    $("c-refw").hidden = !PLANS[sel.value].ref; $("c-notes").textContent = planNotes(sel.value);
+    function load(k) {
+      session.plan = k; session.ref = PLANS[k].ref ? (+$("c-ref").value || PLANS[k].ref) : 0; session.steps = steps(k, session.ref);
+      $("c-refw").hidden = !PLANS[k].ref; $("c-notes").textContent = planNotes(k); session.elapsed = 0; delete $("c-profile").dataset.plan; Object.keys(riders).forEach(function (id) { riders[id].log = []; }); }
     $("c-start").onclick = function () {
       var c = current();
       if (!session.steps || (c && c.done)) { load(sel.value); session.running = true; session.startLocal = Date.now(); }
@@ -1038,7 +1078,11 @@
       else { session.running = true; session.startLocal = Date.now(); }
       coachBroadcast();
     };
-    sel.onchange = function () { if (!session.running) { load(sel.value); coachBroadcast(); } };
+    sel.onchange = function () { if (PLANS[sel.value].ref) $("c-ref").value = PLANS[sel.value].ref; if (!session.running) { load(sel.value); coachBroadcast(); } else { $("c-refw").hidden = !PLANS[sel.value].ref; } };
+    $("c-ref").onchange = function () {
+      var v = Math.max(80, Math.min(500, parseInt($("c-ref").value, 10) || 0)); if (!v || !PLANS[session.plan] || !PLANS[session.plan].ref) return;
+      $("c-ref").value = v; session.ref = v; session.steps = steps(session.plan, v); delete $("c-profile").dataset.plan; coachBroadcast();
+    };
     function shift(sec) { if (!session.steps) return; session.elapsed = Math.max(0, elapsedNow() + sec); session.startLocal = Date.now(); coachBroadcast(); }
     $("c-add").onclick = function () { shift(-30); };
     $("c-skip").onclick = function () { var c = current(); if (c && !c.done) shift(c.remaining); };

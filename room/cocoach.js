@@ -5,7 +5,7 @@
   var GRACE_S = 5;
   function avg(a) { return a.length ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : null; }
   function tol(pct) { return pct >= 106 ? 0.10 : 0.05; }
-  function isWork(step) { return !!step && step.pct >= 75; }
+  function isWork(step) { return !!step && (step.work != null ? !!step.work : step.pct >= 75); }
   function np(ws) {
     if (ws.length < 30) return null;
     var roll = [], sum = 0;
@@ -35,7 +35,7 @@
       var cads = idx.map(function (k) { return log[k].cad; }).filter(function (c) { return c != null && c > 0; });
       var ws = idx.map(function (k) { return log[k].w || 0; });
       out.push({
-        i: i, name: s.name, pct: s.pct, work: isWork(s), secs: idx.length,
+        i: i, name: s.name, pct: s.pct, cadT: s.cad || null, work: isWork(s), secs: idx.length,
         onPct: Math.round(on / idx.length * 100), ratio: avg(ratios),
         startRatio: avg(ratios.slice(0, third)), endRatio: avg(ratios.slice(-third)),
         avgW: Math.round(avg(ws)), target: Math.round(avg(idx.map(function (k) { return log[k].t; }))),
@@ -94,7 +94,10 @@
       }
       var cads = recent.map(function (x) { return x.cad; }).filter(function (c) { return c != null && c > 0; });
       var cad = cads.length >= 8 ? avg(cads) : null;
-      if (cad != null && cad < 75) { add("cadence", n + " is grinding at " + Math.round(cad) + " rpm. Suggest a lighter gear.", "Lighter gear, spin 85 to 95 rpm. Same watts, less strain.", "msg"); return; }
+      var want = step.cad; // the coach's own cadence range for this block, when there is one
+      if (cad != null && want && cad < want[0] - 5) { add("cadence", n + " is at " + Math.round(cad) + " rpm, target " + want[0] + "-" + want[1] + ". Suggest a lighter gear.", "Lighter gear: " + want[0] + " to " + want[1] + " rpm, same watts.", "msg"); return; }
+      if (cad != null && want && cad > want[1] + 5) { add("cadence", n + " is spinning at " + Math.round(cad) + " rpm, target " + want[0] + "-" + want[1] + ". Suggest a bigger gear.", "Bigger gear: " + want[0] + " to " + want[1] + " rpm, same watts.", "msg"); return; }
+      if (cad != null && !want && cad < 75) { add("cadence", n + " is grinding at " + Math.round(cad) + " rpm. Suggest a lighter gear.", "Lighter gear, spin 85 to 95 rpm. Same watts, less strain.", "msg"); return; }
       var lastTwo = past.slice(-2);
       if (lastTwo.length === 2 && lastTwo.every(function (x) { return x.onPct >= 85; }) && ratio >= 1 - t && ratio <= 1 + t) {
         add("praise", n + " has nailed the last two intervals. A good moment for a personal cheer.", "", "cheer");
@@ -169,7 +172,13 @@
         }
       });
       var cads = work.map(function (x) { return x.avgCad; }).filter(Boolean), cad = cads.length ? Math.round(avg(cads)) : null;
-      if (cad != null && cad < 80) { lines.push("Cadence in work intervals: " + cad + " rpm, on the low side."); if (!tip) tip = "Try a lighter gear and 85 to 95 rpm in the next session."; }
+      var withCad = work.filter(function (x) { return x.cadT && x.avgCad; });
+      if (withCad.length) { // the session prescribes cadence: compare each interval with its own range
+        var miss = withCad.filter(function (x) { return x.avgCad < x.cadT[0] - 3 || x.avgCad > x.cadT[1] + 3; });
+        lines.push("Cadence on target in " + (withCad.length - miss.length) + " of " + withCad.length + " intervals" + (miss.length ? " (" + miss[0].name + ": " + miss[0].avgCad + " rpm for " + miss[0].cadT[0] + "-" + miss[0].cadT[1] + ")" : "") + ".");
+        if (miss.length && !tip) tip = "Use your gears to hit each cadence range: same watts, different rpm.";
+      }
+      else if (cad != null && cad < 80) { lines.push("Cadence in work intervals: " + cad + " rpm, on the low side."); if (!tip) tip = "Try a lighter gear and 85 to 95 rpm in the next session."; }
       else if (cad != null) lines.push("Cadence in work intervals: " + cad + " rpm.");
       var thr = work.filter(function (x) { return x.pct >= 91 && x.pct <= 105; });
       var maxHr = Math.max.apply(null, log.map(function (x) { return x.hr || 0; }));

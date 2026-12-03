@@ -154,7 +154,7 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
 /* co-coach */
 #cues{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
 #cues li.cue{display:grid;grid-template-columns:6px minmax(0,1fr);gap:10px;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
-#cues li.cue>i{border-radius:3px;background:#5b6b80}#cues li.cue.hr>i{background:#e03b3b}#cues li.cue.nodata>i{background:#93a3b8}#cues li.cue.ftp_high>i,#cues li.cue.under>i{background:#ea6a12}#cues li.cue.over>i{background:#e8b400}#cues li.cue.cadence>i{background:#3b82f6}#cues li.cue.praise>i{background:#22a55b}
+#cues li.cue>i{border-radius:3px;background:#5b6b80}#cues li.cue.hr>i{background:#e03b3b}#cues li.cue.nodata>i{background:#93a3b8}#cues li.cue.ftp_high>i,#cues li.cue.under>i{background:#ea6a12}#cues li.cue.over>i{background:#e8b400}#cues li.cue.cadence>i{background:#3b82f6}#cues li.cue.praise>i{background:#22a55b}#cues li.cue.tough>i{background:#ea6a12}#cues li.cue.build>i{background:#3b82f6}
 #cues .ct{font-size:15px;font-weight:600}#cues .cm{font-size:13px;color:var(--mute);margin-top:2px}
 #cues .ca{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}#cues .ca button{min-height:34px;font-size:13px;padding:0 10px}
 .drawer{position:fixed;top:0;right:0;bottom:0;width:min(640px,100%);background:#0b1622;border-left:1px solid var(--line);z-index:21;overflow:auto;padding:20px;box-shadow:-20px 0 60px rgba(0,0,0,.5)}
@@ -209,6 +209,18 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
 #d-table td{padding:6px;border-top:1px solid #1d2b40;font-variant-numeric:tabular-nums}
 #d-table td.on{color:#6ee7a0;font-weight:700}#d-table td.under{color:#f5a05c;font-weight:700}#d-table td.over{color:#f5c842;font-weight:700}
 #d-tip{background:#3a2410;border:1px solid var(--acc);border-radius:12px;padding:10px 12px;margin:12px 0}
+/* ================= FEEL MODE ================= */
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px}
+.seg button{text-align:left;padding:10px 12px;line-height:1.25}.seg button small{display:block;color:var(--mute);font-weight:500;font-size:12px}
+.seg button[aria-pressed="true"]{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,transparent)}
+.feel-only{display:none!important}
+body.feel .feel-only{display:revert!important}body.feel .pw-only{display:none!important}
+body.feel #join .feel-only{display:block!important}
+.state.feel{background:#8fb3e0}.state.build{background:#8fb3e0}.state.high{background:var(--over)}
+.ring .arc.feel,.ring .arc.build{stroke:#8fb3e0}.ring .arc.high{stroke:var(--over)}
+.rpe{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:12px}
+.rpe button{padding:8px 0;min-height:40px;font-weight:800}
+#cel-pct.word{font-size:44px}
 </style>
 </head>
 <body>
@@ -220,8 +232,13 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
   <p class="muted small" style="margin:4px 0 0">Live room · test version. First names only, nothing is saved.</p>
   <p class="small muted" id="srv">Live server: checking…</p>
   <label for="j-name">First name</label><input id="j-name" maxlength="20" autocomplete="given-name" placeholder="Alex">
-  <label for="j-ftp">Your FTP (watts)</label><input id="j-ftp" inputmode="numeric" placeholder="200">
-  <label for="j-maxhr">Max heart rate (optional, for the coach's alerts)</label><input id="j-maxhr" inputmode="numeric" placeholder="185">
+  <div id="j-mode-wrap"><label>How do you ride?</label>
+  <div class="seg" role="group" aria-label="How do you ride?">
+    <button type="button" id="j-feel" aria-pressed="false">By feel<small>No power meter needed</small></button>
+    <button type="button" id="j-power" aria-pressed="true">With watts<small>I know my FTP</small></button>
+  </div></div>
+  <label for="j-ftp" class="pw-only">Your FTP (watts)</label><input id="j-ftp" class="pw-only" inputmode="numeric" placeholder="200">
+  <label for="j-maxhr"><span class="pw-only">Max heart rate (optional, for the coach's alerts)</span><span class="feel-only">Your age or max heart rate (optional, sets your heart-rate targets)</span></label><input id="j-maxhr" inputmode="numeric" placeholder="185">
   <label for="j-room">Room code</label><input id="j-room" maxlength="8" autocapitalize="characters" placeholder="Given by your coach">
   <div class="row" style="margin-top:16px">
     <button class="p" id="j-athlete" style="flex:1">Join as a rider</button>
@@ -246,7 +263,7 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
         <video id="cam-coach" playsinline autoplay muted></video>
         <div id="vid-off">The coach's camera is off</div>
         <div class="o-top"><span class="o-chip" id="o-iname">Waiting for the coach</span><span class="o-count" id="o-count"></span></div>
-        <div class="o-bot"><span class="o-w"><b id="o-w">--</b> W <small>/ <span id="o-target">--</span></small></span><span class="state" id="o-state" hidden>--</span></div>
+        <div class="o-bot"><span class="o-w pw-only"><b id="o-w">--</b> W <small>/ <span id="o-target">--</span></small></span><span class="o-w feel-only"><b id="o-lv">--</b> <small id="o-rpe"></small></span><span class="state" id="o-state" hidden>--</span></div>
         <div class="fx" id="fx-r"></div>
         <span class="o-status" id="video-status"></span>
       </div>
@@ -268,10 +285,10 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
           <div class="iprog"><i id="r-iprog"></i></div>
           <div class="small muted" id="r-next"></div>
           <div class="ringwrap">
-            <div class="ring" role="img" aria-label="Power against target">
+            <div class="ring" role="img" aria-label="Power against target" id="ring">
               <svg viewBox="0 0 200 200"><circle class="bg" cx="100" cy="100" r="88"/><circle class="arc" id="ring-arc" cx="100" cy="100" r="88"/>
                 <line class="tick" x1="100" y1="5" x2="100" y2="21" transform="rotate(240 100 100)"/></svg>
-              <div class="mid"><span id="r-w">--</span><small>W · target <span id="r-target">--</span></small></div>
+              <div class="mid"><span id="r-w">--</span><small class="pw-only">W · target <span id="r-target">--</span></small><small class="feel-only">effort out of 10</small></div>
             </div>
             <div class="side">
               <span class="state" id="r-state">--</span>
@@ -280,14 +297,14 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
             </div>
           </div>
           <div class="pts"><div><span class="lab">Lap points</span><div id="r-pts">0</div></div><div id="r-streak">on target = points</div></div>
-          <div class="load" aria-label="Session load">
+          <div class="load pw-only" aria-label="Session load">
             <div title="Normalized power"><small>NP</small><b id="r-np">--</b><span> W</span></div>
             <div><small>Avg power</small><b id="r-avg">--</b><span> W</span></div>
             <div><small>IF</small><b id="r-if">--</b></div>
             <div><small>TSS</small><b id="r-tss">--</b></div>
           </div>
           <div class="prof" style="margin-top:12px"><div><div class="lab">Done</div><b id="t-done">0:00</b></div><div class="profbar" id="r-profile"></div><div style="text-align:right"><div class="lab">Left</div><b id="t-left">0:00</b></div></div>
-          <div class="legend"><span><i style="background:#ff8a2a"></i>your watts</span><span><i style="background:#ff5a5a"></i>heart rate</span><span><i style="background:#5683bd;height:8px"></i>targets</span></div>
+          <div class="legend"><span class="pw-only"><i style="background:#ff8a2a"></i>your watts</span><span><i style="background:#ff5a5a"></i>heart rate</span><span><i style="background:#5683bd;height:8px"></i>targets</span></div>
           <div class="small muted" id="r-coach" style="margin-top:6px"></div>
           <div class="small muted" id="r-bal"></div>
         </div>
@@ -310,14 +327,17 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
     <div class="sensor" id="s-pw"><div><b>Trainer or power meter</b><div class="st">Not connected</div></div><button id="c-pw">Connect</button></div>
     <div class="sensor" id="s-hr"><div><b>Heart rate strap</b><div class="st">Not connected</div></div><button id="c-hr">Connect</button></div>
     <div class="row" id="erg-row" hidden style="padding-top:8px"><input type="checkbox" id="erg" checked style="width:22px;min-height:22px"><label for="erg" style="margin:0;color:var(--ink)">ERG: my trainer follows the targets</label></div>
-    <div class="row" style="padding-top:8px;justify-content:space-between"><span class="small muted">My intensity</span><div class="row" style="flex-wrap:nowrap"><button id="m-down" aria-label="Lower my intensity">− 5%</button><b id="r-mult" style="min-width:52px;text-align:center">100%</b><button id="m-up" aria-label="Raise my intensity">+ 5%</button></div></div>
+    <div class="row" style="padding-top:8px;justify-content:space-between"><span class="small muted">Display</span><div class="seg" style="margin:0;flex:0 0 auto"><button type="button" id="d-feel" aria-pressed="false">Feel</button><button type="button" id="d-power" aria-pressed="true">Watts</button></div></div>
+    <div class="row pw-only" style="padding-top:8px;justify-content:space-between"><span class="small muted">My intensity</span><div class="row" style="flex-wrap:nowrap"><button id="m-down" aria-label="Lower my intensity">− 5%</button><b id="r-mult" style="min-width:52px;text-align:center">100%</b><button id="m-up" aria-label="Raise my intensity">+ 5%</button></div></div>
     <div style="margin-top:12px"><span class="lab">Invite a friend</span><div class="share" id="share-url"></div><button id="share-btn">Copy link</button></div>
   </div>
   <div class="sheet" id="debrief-sheet" hidden role="dialog" aria-label="Your debrief">
     <div class="row" style="justify-content:space-between"><span class="lab">Your debrief</span><button id="debrief-close">Close</button></div>
     <pre id="debrief-text"></pre>
   </div>
-  <div id="cel" hidden role="status"><div class="lab" id="cel-title"></div><div id="cel-pct">--</div><div class="small muted" id="cel-sub"></div></div>
+  <div id="cel" hidden role="status"><div class="lab" id="cel-title"></div><div id="cel-pct">--</div><div class="small muted" id="cel-sub"></div>
+    <div class="small" style="margin-top:12px;font-weight:700">How hard was it?</div>
+    <div class="rpe" id="cel-rpe"></div></div>
 </section>
 
 <!-- ================= COACH ================= -->
@@ -394,6 +414,7 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
 <script src="../ble.js"></script>
+<script src="effort.js"></script>
 <script src="cocoach.js"></script>
 <script src="room.js"></script>
 </body>

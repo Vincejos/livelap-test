@@ -78,7 +78,15 @@
   function vibrate(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} }
 
   // ---------- state ----------
-  var me = { id: Math.random().toString(36).slice(2, 10), name: "", ftp: 200, maxhr: 0, role: "athlete" };
+  var me = { id: Math.random().toString(36).slice(2, 10), name: "", ftp: 200, maxhr: 0, role: "athlete", mode: "power" };
+  var EF = window.Effort;
+  function setMode(m) {
+    me.mode = m === "feel" ? "feel" : "power";
+    document.body.classList.toggle("feel", me.mode === "feel");
+    ["j-feel", "d-feel"].forEach(function (id) { if ($(id)) $(id).setAttribute("aria-pressed", String(me.mode === "feel")); });
+    ["j-power", "d-power"].forEach(function (id) { if ($(id)) $(id).setAttribute("aria-pressed", String(me.mode === "power")); });
+    if (me.mode === "feel" && typeof power !== "undefined" && power && power.control) { power.ergOff(); lastErgTarget = null; }
+  }
   var room = (qs.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
   var riders = {}; // id -> {name, ftp, maxhr, mult, w, hr, cad, pts, streak, at, hist:[], log:[]}
   var session = { plan: null, steps: null, elapsed: 0, running: false, mult: 100, recvAt: 0, coachAt: 0, startLocal: 0 };
@@ -137,7 +145,7 @@
         var r = riders[p.id] || (riders[p.id] = { hist: [], log: [] });
         r.name = String(p.name || "Rider").slice(0, 20); r.ftp = +p.ftp || 200; r.maxhr = +p.maxhr || 0; r.mult = +p.mult || 100;
         r.w = typeof p.w === "number" ? p.w : null; r.hr = typeof p.hr === "number" ? p.hr : null; r.cad = typeof p.cad === "number" ? p.cad : null;
-        r.pts = +p.pts || 0; r.streak = +p.streak || 0; r.cam = !!p.cam; r.at = Date.now();
+        r.pts = +p.pts || 0; r.streak = +p.streak || 0; r.cam = !!p.cam; r.at = Date.now(); r.mode = p.mode === "feel" ? "feel" : "power";
         if (r.w != null) { r.hist.push(r.w); if (r.hist.length > 90) r.hist.shift(); }
         if (me.role === "coach") coachLog(p.id, r);
       },
@@ -164,6 +172,11 @@
         $("debrief-sheet").hidden = false; toast("Your coach sent your debrief", "coach");
       },
       adj: function (p) { if (p && p.to === me.id && me.role !== "coach") { myMult = Math.max(70, Math.min(130, +p.mult || 100)); lastErgTarget = null; toast("Your coach set your intensity to " + myMult + "%", "coach"); } },
+      rpe: function (p) {
+        if (!p || me.role !== "coach" || !riders[p.id]) return;
+        var v = Math.round(+p.v), i = Math.round(+p.i);
+        if (v >= 1 && v <= 10 && i >= 0) { (riders[p.id].rpe = riders[p.id].rpe || {})[i] = v; riders[p.id].lastRpe = v; }
+      },
       react: function (p) { if (p && REACT[p.kind]) floatReact(p.kind, String(p.from || "").slice(0, 20)); }
     };
     function deliver(type, payload) { if (H[type]) H[type](payload); }
@@ -289,8 +302,13 @@
   function simTick() {
     var c = current(), t = c && c.target ? c.target : me.ftp * 0.5, k = Date.now() / 1000, seed = me.id.charCodeAt(0) % 7;
     var drift = c && c.step && c.step.pct >= 100 ? 0.9 + seed * 0.025 : 0.98;
-    pushW(Math.round(t * (drift + 0.06 * Math.sin(k / 3 + seed))));
     live.cad = Math.round(86 + seed + 4 * Math.sin(k / 5)); live.cadAt = Date.now();
+    if (me.mode === "feel") { // no power meter: heart rate only, a little under or over the band depending on the rider
+      var pc = c && c.step ? Math.min(110, c.step.pct) : 50;
+      live.bpm = Math.round((me.maxhr || 185) * (0.55 + 0.31 * pc / 110) + seed * 1.5 + 2 * Math.sin(k / 7)); live.bpmAt = Date.now();
+      return;
+    }
+    pushW(Math.round(t * (drift + 0.06 * Math.sin(k / 3 + seed))));
     live.bpm = Math.round(105 + seed * 3 + (t / me.ftp) * 60); live.bpmAt = Date.now();
   }
 
@@ -559,7 +577,7 @@
     var hz = hrZone(bpm, me.maxhr);
     $("r-hrz").textContent = hz ? "Z" + hz + " · " + Math.round(bpm / me.maxhr * 100) + "% max" : "heart rate";
     $("r-pts").textContent = Math.round(game.pts);
-    $("r-streak").textContent = game.streak >= 5 ? game.streak + " s streak" : "on target = points";
+    $("r-streak").textContent = me.mode === "feel" ? (game.streak >= 60 ? Math.floor(game.streak / 60) + " min with the group" : "ride with the group = points") : game.streak >= 5 ? game.streak + " s streak" : "on target = points";
     $("r-streak").classList.toggle("hot", game.streak >= 30);
     $("r-mult").textContent = myMult + "%";
     var L = load(game.ws, me.ftp);
@@ -576,6 +594,20 @@
       var LL = load(game.ws, me.ftp);
       $("r-next").textContent = "Great work. " + Math.round(game.pts) + " Lap points" + (LL.np ? " · NP " + LL.np + " W · IF " + LL.if_.toFixed(2) + " · TSS " + LL.tss : "") + "."; $("r-state").textContent = "Done"; $("r-state").className = "state on";
       ring(1, "on");
+    } else if (me.mode === "feel") {
+      var lv = EF.level(c.step.pct), rg = EF.hrRange(lv, me.maxhr), fs = EF.state(c.step, c.into, bpm, me.maxhr), nl = c.next ? EF.level(c.next.pct) : null;
+      var band = rg ? rg[0] + "-" + rg[1] + " bpm" : "";
+      $("r-iname").textContent = c.step.name + " · Level " + lv.n;
+      $("r-zone").textContent = lv.name; $("r-zone").style.background = ZC[zi];
+      $("r-count").textContent = clock(c.remaining);
+      $("r-count").classList.toggle("final", c.remaining <= 5 && session.running);
+      $("r-iprog").style.width = Math.min(100, c.into / c.step.dur * 100) + "%";
+      $("r-w").textContent = lv.rpe;
+      $("r-next").textContent = nl ? "Next · " + c.next.name + " · " + clock(c.next.dur) + " · Level " + nl.n + ", " + nl.name.toLowerCase() : "Last interval, give it all";
+      var fl = { easy: "Easy · " + lv.talk.toLowerCase(), settle: lv.talk + (band ? " · aim " + band : ""), feel: lv.talk, on: "Right in the zone · " + band, build: "A little more · aim " + band, high: "Ease off a little · aim " + band }[fs];
+      if (!session.running) fl = "Paused by the coach";
+      $("r-state").textContent = fl; $("r-state").className = "state " + fs;
+      ring(c.into / c.step.dur * 1.5, fs);
     } else {
       $("r-iname").textContent = c.step.name + " · " + c.step.pct + "% FTP";
       $("r-zone").textContent = ZN[zi]; $("r-zone").style.background = ZC[zi];
@@ -591,13 +623,14 @@
       if (!session.running) label = "Paused by the coach";
       $("r-state").textContent = label; $("r-state").className = "state " + st;
       ring(ratio == null ? 0 : ratio, st);
-      if (ergOn && power && power.control && c.target && c.target !== lastErgTarget && session.running) { lastErgTarget = c.target; power.setErg(c.target); }
+      if (me.mode !== "feel" && ergOn && power && power.control && c.target && c.target !== lastErgTarget && session.running) { lastErgTarget = c.target; power.setErg(c.target); }
     }
     $("r-coach").textContent = "with " + (session.coachName || "Coach");
     // essentials on top of the coach video
     if (c.done) { $("o-iname").textContent = "Session complete"; $("o-count").textContent = ""; $("o-state").hidden = true; }
     else {
-      $("o-iname").textContent = c.step.name + " · " + c.step.pct + "%";
+      $("o-iname").textContent = c.step.name + " · " + (me.mode === "feel" ? "Level " + EF.level(c.step.pct).n : c.step.pct + "%");
+      $("o-lv").textContent = "L" + EF.level(c.step.pct).n; $("o-rpe").textContent = EF.level(c.step.pct).rpe + "/10";
       $("o-count").textContent = clock(c.remaining);
       $("o-state").hidden = false; $("o-state").textContent = $("r-state").textContent; $("o-state").className = $("r-state").className;
     }
@@ -632,10 +665,10 @@
     var now = Date.now();
     var rows = Object.keys(riders).filter(function (id) { return now - riders[id].at < 15000; }).map(function (id) {
       var r = riders[id], t = targetFor(r, c.step), a = avg(r.hist.slice(-3));
-      return { id: id, tile: id, name: r.name, pct: a != null && t ? a / t : null, pts: r.pts || 0, streak: r.streak || 0 };
+      return { id: id, tile: id, name: r.name, feel: r.mode === "feel", pct: r.mode !== "feel" && a != null && t ? a / t : null, pts: r.pts || 0, streak: r.streak || 0 };
     });
     var mine = w == null ? null : w3();
-    rows.push({ id: me.id, tile: "me", name: me.name || "You", you: true, pct: mine != null && c.target ? mine / c.target : null, pts: game.pts, streak: game.streak });
+    rows.push({ id: me.id, tile: "me", name: me.name || "You", you: true, feel: me.mode === "feel", pct: me.mode !== "feel" && mine != null && c.target ? mine / c.target : null, pts: game.pts, streak: game.streak });
     rows.sort(function (a, b) { return b.pts - a.pts; });
     var keep = {};
     rows.forEach(function (r, i) {
@@ -647,7 +680,7 @@
       t.querySelector(".rk").innerHTML = (i + 1) + (prev == null || prev === i ? "" : prev > i ? '<span class="mv up">▲</span>' : '<span class="mv down">▼</span>');
       t.querySelector(".pp").textContent = Math.round(r.pts);
       t.querySelector(".nm").textContent = r.you ? "You" : r.name;
-      var pc = t.querySelector(".pc"); pc.textContent = r.pct == null ? "--" : Math.round(r.pct * 100) + "%"; pc.className = "pc " + cls;
+      var pc = t.querySelector(".pc"); pc.textContent = r.feel ? "Feel" : r.pct == null ? "--" : Math.round(r.pct * 100) + "%"; pc.className = "pc " + cls;
     });
     [].forEach.call($("strip").children, function (t) { if (!keep[t.id]) { var id = t.id.slice(3); meshClose(id); t.remove(); } });
     lastRanks = {}; rows.forEach(function (r, i) { lastRanks[r.id] = i; });
@@ -664,25 +697,32 @@
     if (c.remaining <= 3.5 && c.remaining > 0.5) beep(660, 0.08);
     var a3 = w == null ? null : w3();
     var ratio = a3 == null ? null : a3 / c.target;
-    var st = judge(ratio, c.step.pct, c.into, w == null);
-    game.ws.push(w || 0);
     var hrNow = stale(live.bpmAt) ? null : live.bpm;
+    var st = me.mode === "feel" ? EF.state(c.step, c.into, hrNow, me.maxhr) : judge(ratio, c.step.pct, c.into, w == null);
+    game.ws.push(w || 0);
     game.trace.push({ e: c.elapsed, p: w == null ? null : w / me.ftp * 100, hr: hrNow });
     if (game.trace.length > 7200) game.trace.shift();
     game.stepLog.push(st);
-    var got = pointsFor(st, ratio, game.streak, !!w);
+    var got = me.mode === "feel" ? { pts: EF.points(st), streak: game.streak + 1 } : pointsFor(st, ratio, game.streak, !!w);
     game.pts += got.pts; game.streak = got.streak;
     game.best = Math.max(game.best, game.streak);
   }
   function celebrate() {
     if (!game.stepLog || !game.stepLog.length || game.stepPct < 75) { game.stepLog = []; return; }
     var judged = game.stepLog.filter(function (s) { return s !== "settle"; });
-    if (!judged.length) { game.stepLog = []; return; }
-    var on = judged.filter(function (s) { return s === "on"; }).length, pct = Math.round(on / judged.length * 100);
+    if (!judged.length && me.mode !== "feel") { game.stepLog = []; return; }
+    var on = judged.filter(function (s) { return s === "on"; }).length, pct = judged.length ? Math.round(on / judged.length * 100) : 0;
     $("cel-title").textContent = game.stepName + " done";
-    $("cel-pct").textContent = pct + "%";
-    $("cel-sub").textContent = pct >= 80 ? "on target · great control" : pct >= 50 ? "on target · keep it steady" : "on target · next one, find your rhythm";
-    $("cel").hidden = false; clearTimeout(celebrate.t); celebrate.t = setTimeout(function () { $("cel").hidden = true; }, 3500);
+    game.rpeFor = game.lastIdx;
+    if (me.mode === "feel") {
+      $("cel-pct").textContent = "Done"; $("cel-pct").className = "word";
+      $("cel-sub").textContent = "Level " + EF.level(game.stepPct).n + " completed · tap your effort for +" + EF.RPE_BONUS + " points";
+      pct = 100;
+    } else {
+      $("cel-pct").textContent = pct + "%"; $("cel-pct").className = "";
+      $("cel-sub").textContent = pct >= 80 ? "on target · great control" : pct >= 50 ? "on target · keep it steady" : "on target · next one, find your rhythm";
+    }
+    $("cel").hidden = false; clearTimeout(celebrate.t); celebrate.t = setTimeout(function () { $("cel").hidden = true; }, 9000);
     if (pct >= 70) confetti();
     vibrate([80, 60, 80]);
     game.stepLog = [];
@@ -727,7 +767,7 @@
     return {
       secs: r.log.length, avgW: ws.length ? Math.round(avg(ws)) : null, np: L.np, if_: L.if_, tss: L.tss, kj: Math.round(ws.reduce(function (a, b) { return a + b; }, 0) / 1000),
       avgHr: hrs.length ? Math.round(avg(hrs)) : null, maxHr: hrs.length ? Math.max.apply(null, hrs) : null, avgCad: cads.length ? Math.round(avg(cads)) : null,
-      comp: work.length ? Math.round(onT / work.length * 100) : null, zones: zones
+      comp: r.mode !== "feel" && work.length ? Math.round(onT / work.length * 100) : null, zones: zones
     };
   }
   function intervalTable(r) {
@@ -736,7 +776,7 @@
       if (!xs.length) return null;
       var aw = avg(xs.map(function (x) { return x.w || 0; })), at_ = avg(xs.map(function (x) { return x.t; }));
       var hr = xs.filter(function (x) { return x.hr; }).map(function (x) { return x.hr; }), cd = xs.filter(function (x) { return x.cad; }).map(function (x) { return x.cad; });
-      return { name: s.name, pct: s.pct, t: Math.round(at_), w: Math.round(aw), r: at_ ? Math.round(aw / at_ * 100) : null, hr: hr.length ? Math.round(avg(hr)) : null, cad: cd.length ? Math.round(avg(cd)) : null };
+      return { rpe: r.rpe && r.rpe[i], lv: EF.level(s.pct).n, name: s.name, pct: s.pct, t: Math.round(at_), w: Math.round(aw), r: at_ ? Math.round(aw / at_ * 100) : null, hr: hr.length ? Math.round(avg(hr)) : null, cad: cd.length ? Math.round(avg(cd)) : null };
     }).filter(Boolean);
   }
   function ensureCard(id) {
@@ -749,7 +789,7 @@
       '<div class="ov-top"><b class="nm"></b><span class="mici"></span><span class="chip"></span></div>' +
       '<div class="ov-bot"><span class="pct">--</span><span class="wt"></span></div><div class="hl"></div></div>' +
       '<canvas class="spark" width="300" height="56"></canvas>' +
-      '<div class="kv"><div><small>Heart rate</small><b class="k-hr">--</b></div><div><small>Cadence</small><b class="k-cad">--</b></div><div><small>NP · IF</small><b class="k-ftp">--</b></div>' +
+      '<div class="kv"><div><small>Heart rate</small><b class="k-hr">--</b></div><div><small>Cadence</small><b class="k-cad">--</b></div><div><small class="l-ftp">NP · IF</small><b class="k-ftp">--</b></div>' +
       '<div><small>This interval</small><b class="k-int">--</b></div><div><small>On target · session</small><b class="k-comp">--</b></div><div><small>Lap points</small><b class="k-pts">--</b></div></div>' +
       '<div class="acts"><button data-a="cheer">Cheer</button><button data-a="down" aria-label="Lower this rider\'s intensity">−5%</button><span class="k-mult">100%</span><button data-a="up" aria-label="Raise this rider\'s intensity">+5%</button><button data-a="mute">Mute</button><button data-a="detail" class="p">Details</button></div>';
     card.querySelector("video").setAttribute("playsinline", "");
@@ -761,6 +801,12 @@
     var ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
     ctx.clearRect(0, 0, W, H);
     var xs = r.log.slice(-90); if (xs.length < 2) return;
+    if (r.mode === "feel") { // heart rate instead of power
+      var hm = r.maxhr || 200, hy = function (v) { return H - 4 - (v - hm * 0.4) / (hm * 0.6) * (H - 8); };
+      ctx.strokeStyle = PC.hr; ctx.lineWidth = 2; ctx.beginPath(); var st0 = false;
+      xs.forEach(function (x, i) { if (!x.hr) return; if (st0) ctx.lineTo(i / 89 * W, hy(x.hr)); else { ctx.moveTo(i / 89 * W, hy(x.hr)); st0 = true; } }); ctx.stroke();
+      return;
+    }
     var max = Math.max.apply(null, xs.map(function (x) { return Math.max(x.w || 0, x.t || 0); }).concat([r.ftp * 1.2]));
     var X = function (i) { return i / 89 * W; }, Y = function (v) { return H - 4 - v / max * (H - 8); };
     ctx.strokeStyle = PC.curEdge; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5; ctx.beginPath();
@@ -773,18 +819,20 @@
     $("c-start").textContent = !session.steps || (!session.running && elapsedNow() === 0) ? "Start session" : session.running ? "Pause" : (c && c.done ? "Restart" : "Resume");
     $("c-mult").textContent = session.mult + "%";
     if (c && !c.done) {
-      $("c-iname").textContent = c.step.name + " · " + c.step.pct + "% FTP"; $("c-count").textContent = clock(c.remaining);
-      $("c-next").textContent = c.next ? "Next · " + c.next.name + " · " + clock(c.next.dur) + " · " + c.next.pct + "% FTP" : "Last interval";
+      $("c-iname").textContent = c.step.name + " · " + c.step.pct + "% FTP · L" + EF.level(c.step.pct).n; $("c-count").textContent = clock(c.remaining);
+      $("c-next").textContent = c.next ? "Next · " + c.next.name + " · " + clock(c.next.dur) + " · " + c.next.pct + "% FTP · L" + EF.level(c.next.pct).n : "Last interval";
     } else if (c && c.done) { $("c-iname").textContent = "Session complete"; $("c-count").textContent = "0:00"; $("c-next").textContent = "Open a rider's details for the debrief."; }
     else { $("c-iname").textContent = "Not started"; $("c-count").textContent = "--:--"; $("c-next").textContent = "Pick a workout, share the link, then start."; }
     if (c) renderProfile($("c-profile"), c, groupTrace());
     var ids = Object.keys(riders).filter(function (id) { return now - riders[id].at < 60000 || rtc.peers[id]; });
-    var counts = { on: 0, under: 0, over: 0, none: 0, easy: 0, settle: 0 }, comps = [], hot = [];
+    var counts = { on: 0, under: 0, over: 0, none: 0, easy: 0, settle: 0, feel: 0, build: 0, high: 0 }, comps = [], hot = [];
     ids.forEach(function (id) {
       var r = riders[id], card = ensureCard(id), isStale = now - (r.at || 0) > 5000;
       var t = c && c.step ? targetFor(r, c.step) : null, a = avg((r.hist || []).slice(-3));
       var ratio = a != null && t ? a / t : null;
-      var st = c && c.step ? judge(ratio, c.step.pct, c.into, isStale || r.w == null) : (isStale ? "none" : "easy");
+      var feel = r.mode === "feel";
+      var st = feel ? (isStale ? "none" : c && c.step ? EF.state(c.step, c.into, r.hr, r.maxhr) : "easy")
+        : c && c.step ? judge(ratio, c.step.pct, c.into, isStale || r.w == null) : (isStale ? "none" : "easy");
       var hrHigh = r.maxhr && r.hr && r.hr >= 0.95 * r.maxhr;
       counts[st]++;
       var s = r.log && r.log.length ? riderStats(r) : null;
@@ -794,22 +842,26 @@
       else if (st === "none" && c && session.running) hot.push(r.name + " · no power data");
       card.className = "rc " + (hrHigh ? "hr" : st) + (card.classList.contains("cam") ? " cam" : "") + (selected === id ? " sel" : "") + (r.talking ? " talking" : "");
       card.querySelector(".chip").dataset.talk = r.talking ? "1" : "";
-      card.style.order = String((hrHigh ? 0 : { none: 1, under: 2, over: 3, on: 4, easy: 5, settle: 5 }[st]) * 100 + (r.name || "").charCodeAt(0) % 100);
+      card.style.order = String((hrHigh ? 0 : { none: 1, under: 2, over: 3, build: 3, high: 3, on: 4, feel: 4, easy: 5, settle: 5 }[st]) * 100 + (r.name || "").charCodeAt(0) % 100);
       card.querySelector(".nm").textContent = r.name;
       card.querySelector(".avatar").textContent = initials(r.name);
-      card.querySelector(".chip").textContent = r.talking ? "Talking" : hrHigh ? "HR high" : { on: "On target", under: "Under", over: "Over", none: "No data", easy: "Easy", settle: "Settling in" }[st];
-      card.querySelector(".pct").textContent = ratio == null ? "--" : Math.round(ratio * 100) + "%";
-      card.querySelector(".wt").textContent = (r.w == null ? "--" : r.w) + (t ? " / " + Math.round(t) : "") + " W";
+      card.querySelector(".chip").textContent = r.talking ? "Talking" : hrHigh ? "HR high" : { on: feel ? "In HR range" : "On target", under: "Under", over: "Over", none: "No data", easy: "Easy", settle: "Settling in", feel: "By feel", build: "Below HR range", high: "Above HR range" }[st];
+      var flv = c && c.step ? EF.level(c.step.pct) : null, frg = flv ? EF.hrRange(flv, r.maxhr) : null;
+      card.querySelector(".pct").textContent = feel ? (flv ? "L" + flv.n : "--") : ratio == null ? "--" : Math.round(ratio * 100) + "%";
+      card.querySelector(".wt").textContent = feel ? (r.hr ? r.hr : "--") + (frg ? " / " + frg[0] + "-" + frg[1] : "") + " bpm" : (r.w == null ? "--" : r.w) + (t ? " / " + Math.round(t) : "") + " W";
       var hz = hrZone(r.hr, r.maxhr);
       card.querySelector(".k-hr").textContent = r.hr ? r.hr + (hz ? " · Z" + hz : "") : "--";
       card.querySelector(".k-cad").textContent = r.cad == null ? "--" : r.cad + " rpm";
-      card.querySelector(".k-ftp").textContent = s && s.np ? s.np + " W · " + s.if_.toFixed(2) : "after 30 s";
+      card.querySelector(".l-ftp").textContent = feel ? "Last effort" : "NP · IF";
+      card.querySelector(".k-ftp").textContent = feel ? (r.lastRpe ? r.lastRpe + " / 10" : "--") : s && s.np ? s.np + " W · " + s.if_.toFixed(2) : "after 30 s";
       var itab = c && c.step && r.log ? r.log.filter(function (x) { return x.i === c.i; }) : [];
       var iavg = itab.length ? avg(itab.map(function (x) { return x.w || 0; })) : null, it = itab.length ? avg(itab.map(function (x) { return x.t; })) : null;
-      card.querySelector(".k-int").textContent = iavg != null && it ? Math.round(iavg) + " W · " + Math.round(iavg / it * 100) + "%" : "--";
+      var ihr = itab.filter(function (x) { return x.hr; });
+      card.querySelector(".k-int").textContent = feel ? (ihr.length ? Math.round(avg(ihr.map(function (x) { return x.hr; }))) + " bpm" : "--") : iavg != null && it ? Math.round(iavg) + " W · " + Math.round(iavg / it * 100) + "%" : "--";
       card.querySelector(".k-comp").textContent = s && s.comp != null ? s.comp + "%" : "--";
       card.querySelector(".k-pts").textContent = Math.round(r.pts || 0) + (r.streak >= 30 ? " · streak" : "");
       card.querySelector(".k-mult").textContent = (r.mult || 100) + "%";
+      [].forEach.call(card.querySelectorAll('[data-a="down"],[data-a="up"],.k-mult'), function (el) { el.hidden = feel; });
       drawSpark(card.querySelector(".spark"), r, c);
     });
     Object.keys(riders).forEach(function (id) { if (ids.indexOf(id) < 0) { var el = $("rc-" + id); if (el) el.remove(); } });
@@ -825,7 +877,7 @@
     var r = riders[selected];
     if (!r) { closeDetail(); return; }
     $("d-name").textContent = r.name;
-    $("d-meta").textContent = "FTP " + r.ftp + " W" + (r.maxhr ? " · max HR " + r.maxhr : "") + " · intensity " + (r.mult || 100) + "%";
+    $("d-meta").textContent = (r.mode === "feel" ? "Rides by feel" : "FTP " + r.ftp + " W") + (r.maxhr ? " · max HR " + r.maxhr : "") + (r.mode === "feel" ? "" : " · intensity " + (r.mult || 100) + "%");
     var s = r.log.length ? riderStats(r) : null;
     var kv = [["Time", s ? clock(s.secs) : "--"], ["Avg power", s && s.avgW != null ? s.avgW + " W" : "--"], ["Normalized (NP)", s && s.np ? s.np + " W" : "after 30 s"], ["IF", s && s.if_ ? s.if_.toFixed(2) : "--"], ["TSS", s && s.tss != null ? String(s.tss) : "--"],
       ["Work", s ? s.kj + " kJ" : "--"], ["On target", s && s.comp != null ? s.comp + "%" : "--"], ["Avg HR", s && s.avgHr ? s.avgHr + " bpm" : "--"],
@@ -836,9 +888,9 @@
     $("d-zl").textContent = z.map(function (n, i) { return n ? "Z" + (i + 1) + " " + Math.round(n / zt * 100) + "%" : null; }).filter(Boolean).join(" · ");
     drawDetail($("d-chart"), r);
     var rows = intervalTable(r);
-    $("d-table").innerHTML = "<tr><th>Interval</th><th>Target</th><th>Avg</th><th>% target</th><th>HR</th><th>Cad.</th></tr>" + rows.map(function (x) {
+    $("d-table").innerHTML = "<tr><th>Interval</th><th>Level</th><th>Target</th><th>Avg</th><th>% target</th><th>HR</th><th>Cad.</th><th>Effort</th></tr>" + rows.map(function (x) {
       var cls = bandClass(x.r == null ? null : x.r / 100, x.pct);
-      return "<tr><td>" + esc(x.name) + "</td><td>" + x.t + " W</td><td>" + x.w + " W</td><td class=\"" + cls + "\">" + (x.r == null ? "--" : x.r + "%") + "</td><td>" + (x.hr || "--") + "</td><td>" + (x.cad || "--") + "</td></tr>";
+      return "<tr><td>" + esc(x.name) + "</td><td>L" + x.lv + "</td><td>" + x.t + " W</td><td>" + x.w + " W</td><td class=\"" + cls + "\">" + (x.r == null ? "--" : x.r + "%") + "</td><td>" + (x.hr || "--") + "</td><td>" + (x.cad || "--") + "</td><td>" + (x.rpe ? x.rpe + "/10" : "--") + "</td></tr>";
     }).join("");
     var db = window.CoCoach && session.steps ? window.CoCoach.debrief(r, session.steps, me.name) : null;
     $("d-tip").textContent = db ? db.head + (db.ftpNote ? ". " + db.ftpNote : "") + " Next: " + db.tip : tipFor(r, s, rows);
@@ -897,7 +949,7 @@
     var now = Date.now(), c = current();
     var list = Object.keys(riders).filter(function (id) { return now - (riders[id].at || 0) < 20000; }).map(function (id) {
       var r = riders[id];
-      return { id: id, name: r.name, ftp: r.ftp, maxhr: r.maxhr, mult: r.mult, log: r.log || [], hr: r.hr, cad: r.cad, stale: session.running && now - (r.at || 0) > 8000 };
+      return { id: id, name: r.name, mode: r.mode, rpe: r.rpe, ftp: r.ftp, maxhr: r.maxhr, mult: r.mult, log: r.log || [], hr: r.hr, cad: r.cad, stale: session.running && now - (r.at || 0) > 8000 };
     });
     var cs = c && !c.done ? window.CoCoach.cues(list, { steps: session.steps, cur: c, running: session.running }) : [];
     cs = cs.filter(function (x) { return !(cool[x.id + ":" + x.type] > now) && !(cool[x.id + ":*"] > now); }).slice(0, 4);
@@ -1084,10 +1136,11 @@
   function start(role) {
     me.name = $("j-name").value.trim().slice(0, 20) || (role === "coach" ? "Coach" : "Rider");
     me.ftp = Math.max(80, Math.min(500, parseInt($("j-ftp").value, 10) || 200));
-    me.maxhr = Math.max(0, Math.min(230, parseInt($("j-maxhr").value, 10) || 0));
+    me.maxhr = EF.maxHrFrom($("j-maxhr").value);
+    store("ll-mode", me.mode);
     me.role = role;
     room = ($("j-room").value || room || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8) || Math.random().toString(36).slice(2, 6).toUpperCase();
-    store("ll-name", me.name); store("ll-ftp", String(me.ftp)); store("ll-maxhr", String(me.maxhr || ""));
+    store("ll-name", me.name); store("ll-ftp", String(me.ftp)); store("ll-maxhr", $("j-maxhr").value.trim());
     $("join").hidden = true; $("top").hidden = false;
     $(role === "coach" ? "coach" : "athlete").hidden = false;
     $("room-code").textContent = room;
@@ -1109,10 +1162,17 @@
         b.onclick = function () { var k = b.getAttribute("data-react"); send("react", { kind: k, from: me.name }); floatReact(k, "You"); };
       });
       $("cel").onclick = function () { $("cel").hidden = true; };
+      $("cel-rpe").innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(function (v) { return '<button data-rpe="' + v + '" aria-label="Effort ' + v + ' out of 10">' + v + "</button>"; }).join("");
+      $("cel-rpe").onclick = function (ev) {
+        var b = ev.target.closest("button[data-rpe]"); if (!b || game.rpeFor == null) return;
+        send("rpe", { id: me.id, i: game.rpeFor, v: +b.getAttribute("data-rpe") });
+        game.pts += EF.RPE_BONUS; game.rpeFor = null; toast("Thanks! +" + EF.RPE_BONUS + " Lap points");
+      };
+      ["d-feel", "d-power"].forEach(function (id) { $(id).onclick = function () { setMode(id === "d-feel" ? "feel" : "power"); store("ll-mode", me.mode); }; });
       setInterval(function () {
         if (SIM) simTick();
         riderSecond();
-        send("m", { id: me.id, name: me.name, ftp: me.ftp, maxhr: me.maxhr, mult: myMult, pts: Math.round(game.pts), streak: game.streak, cam: !!rtc.cam,
+        send("m", { id: me.id, name: me.name, ftp: me.ftp, maxhr: me.maxhr, mult: myMult, mode: me.mode, pts: Math.round(game.pts), streak: game.streak, cam: !!rtc.cam,
           w: stale(live.wAt) ? null : live.w, hr: stale(live.bpmAt) ? null : live.bpm, cad: stale(live.cadAt) ? null : live.cad });
       }, 1000);
       setInterval(renderRider, 250);
@@ -1124,6 +1184,9 @@
   $("j-ftp").value = store("ll-ftp") || "";
   $("j-maxhr").value = store("ll-maxhr") || "";
   $("j-room").value = room;
+  setMode(qs.get("mode") === "feel" ? "feel" : store("ll-mode") || "power");
+  $("j-feel").onclick = function () { setMode("feel"); };
+  $("j-power").onclick = function () { setMode("power"); };
   $("j-athlete").onclick = function () { start("athlete"); };
   $("j-coach").onclick = function () { start("coach"); };
   if (qs.get("role") === "coach") $("j-coach").classList.add("p");

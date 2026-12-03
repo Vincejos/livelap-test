@@ -48,7 +48,21 @@
 
   // ---- live cues ----
   // riders: [{id, name, ftp, maxhr, mult, log, stale, hr, cad}], ctx: {steps, cur: {i, step, into, remaining}, running}
-  var SEVERITY = { hr: 100, nodata: 90, ftp_high: 80, under: 70, over: 60, cadence: 50, praise: 20 };
+  var SEVERITY = { hr: 100, nodata: 90, ftp_high: 80, tough: 75, under: 70, build: 65, over: 60, cadence: 50, praise: 20 };
+  function prevWork(steps, i) { for (var k = i - 1; k >= 0; k--) if (isWork(steps[k])) return k; return null; }
+  // feel-mode riders (no power meter): heart rate against the level's band, and their own effort ratings
+  function feelCues(r, n, add, ctx) {
+    var E = g.Effort; if (!E) return;
+    var cur = ctx.cur, step = cur.step, pw = prevWork(ctx.steps || [], cur.i);
+    if (pw != null && r.rpe && r.rpe[pw] >= 9 && E.level(ctx.steps[pw].pct).n <= 4 && cur.i - pw <= 2) {
+      add("tough", n + " rated " + ctx.steps[pw].name + " " + r.rpe[pw] + "/10. Offer an easier option.", "That one was tough. Next one, go a level easier if you need to: finishing matters more.", "msg");
+      return;
+    }
+    if (!isWork(step)) return;
+    var lv = E.level(step.pct), rg = E.hrRange(lv, r.maxhr), st = E.state(step, cur.into, r.hr, r.maxhr);
+    if (st === "build") add("build", n + "'s heart rate is " + r.hr + " bpm in a Level " + lv.n + " interval (aim " + rg[0] + "-" + rg[1] + "). Encourage " + n + ".", "A little more if you can: aim for " + rg[0] + " to " + rg[1] + " bpm.", "msg");
+    else if (st === "high") add("over", n + " is above the heart-rate range (" + r.hr + " bpm, aim " + rg[0] + "-" + rg[1] + "). Ask " + n + " to ease a little.", "Ease off a little and breathe: aim for " + rg[0] + " to " + rg[1] + " bpm.", "msg");
+  }
   function cues(riders, ctx) {
     var out = [];
     if (!ctx || !ctx.cur || !ctx.cur.step || !ctx.running) return out;
@@ -61,6 +75,7 @@
         add("hr", "Check in with " + n + ": heart rate " + r.hr + " (" + Math.round(r.hr / r.maxhr * 100) + "% of max).", "Your heart rate is very high. Ease off if you need to, tell me how you feel.", "down");
         return;
       }
+      if (r.mode === "feel") { feelCues(r, n, add, ctx); return; }
       if (!isWork(step) || cur.into < GRACE_S) return;
       var log = r.log || [], recent = log.filter(function (x) { return x.i === cur.i && (x.into == null || x.into >= GRACE_S) && x.t; }).slice(-20);
       if (recent.length < 8) return;
@@ -89,8 +104,45 @@
   }
 
   // ---- debrief after the session ----
-  // r: {name, ftp, maxhr, log}; steps: [{name, pct, dur}]
+  // r: {name, ftp, maxhr, log, mode?, rpe?: {stepIndex: 1-10}}; steps: [{name, pct, dur}]
+  function debriefFeel(r, steps, coachName) {
+    var E = g.Effort, log = r.log || [], name = first(r.name), rpe = r.rpe || {}, maxhr = r.maxhr || 0;
+    var work = [];
+    steps.forEach(function (s, i) {
+      if (!isWork(s)) return;
+      var xs = log.filter(function (x) { return x.i === i; }); if (!xs.length) return;
+      var lv = E.level(s.pct), rg = E.hrRange(lv, maxhr);
+      var hrs = xs.filter(function (x) { return x.hr && (x.into == null || x.into >= Math.min(E.HR_LAG_S, s.dur * 0.5)); }).map(function (x) { return x.hr; });
+      var inBand = rg && hrs.length ? hrs.filter(function (h) { return h >= rg[0] && h <= rg[1] + 0.03 * maxhr; }).length / hrs.length : null;
+      var below = rg && hrs.length ? hrs.filter(function (h) { return h < rg[0]; }).length / hrs.length : null;
+      work.push({ i: i, name: s.name, level: lv.n, secs: xs.length, done: xs.length >= 0.8 * s.dur, avgHr: hrs.length ? Math.round(avg(hrs)) : null, inBand: inBand, below: below, rpe: rpe[i] || null });
+    });
+    var done = work.filter(function (x) { return x.done; }), lines = [], tip = null;
+    var allHr = log.map(function (x) { return x.hr; }).filter(Boolean);
+    var head = work.length
+      ? done.length + " of " + work.length + " work intervals completed · " + Math.round(log.length / 60) + " min" + (allHr.length ? " · avg HR " + Math.round(avg(allHr)) : "")
+      : "Not enough data for a debrief yet";
+    var bands = work.filter(function (x) { return x.inBand != null; });
+    if (bands.length) lines.push("Heart rate in the target range: " + Math.round(avg(bands.map(function (x) { return x.inBand; })) * 100) + "% of the time in the work intervals.");
+    else if (!allHr.length) lines.push("No heart-rate data: connect a strap next time to see how hard you worked.");
+    var rated = work.filter(function (x) { return x.rpe; });
+    if (rated.length) lines.push("Your effort ratings: " + rated.map(function (x) { return x.name + " " + x.rpe + "/10"; }).join(", ") + ".");
+    var drops = [];
+    steps.forEach(function (s, i) {
+      if (i === 0 || isWork(s) || !isWork(steps[i - 1])) return;
+      var end = log.filter(function (x) { return x.i === i - 1 && x.hr; }).slice(-10), rec = log.filter(function (x) { return x.i === i && x.hr && x.into >= 55 && x.into <= 65; });
+      if (end.length >= 5 && rec.length) drops.push(avg(end.map(function (x) { return x.hr; })) - avg(rec.map(function (x) { return x.hr; })));
+    });
+    if (drops.length) lines.push("Heart rate dropped by " + Math.round(avg(drops)) + " bpm in the first minute of recovery. Watch this number go up as you get fitter.");
+    if (rated.some(function (x) { return x.rpe >= 9 && x.level <= 4; })) tip = "Some intervals felt very hard. Next time, start each one a little easier and build.";
+    else if (bands.length && avg(bands.map(function (x) { return x.below; })) > 0.5) tip = "You have room to push a little more in the hard intervals: aim for the top of the heart-rate range.";
+    else if (work.length && done.length === work.length) tip = "Great consistency. Same session next time, or add one interval.";
+    else tip = "Aim to finish every interval, even if you go a level easier.";
+    var text = "Hi " + name + ",\n\n" + head + ".\n\n" + lines.map(function (l) { return "- " + l; }).join("\n") + "\n\nNext session: " + tip + "\n\n" + (coachName || "Your coach");
+    return { head: head, lines: lines, ftpNote: null, tip: tip, text: text, intervals: work };
+  }
   function debrief(r, steps, coachName) {
+    if (g.Effort && (r.mode === "feel" || !(r.log || []).some(function (x) { return x.w; }))) return debriefFeel(r, steps, coachName);
     var log = r.log || [], ivs = intervals(log, steps), work = ivs.filter(function (x) { return x.work && x.secs >= 10; });
     var ws = log.map(function (x) { return x.w || 0; }), n = np(ws), IF = n && r.ftp ? n / r.ftp : null;
     var tss = IF ? Math.round(ws.length / 3600 * IF * IF * 100) : null;

@@ -221,6 +221,7 @@ body.feel #join .feel-only{display:block!important}
 .rpe{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:12px}
 .rpe button{padding:8px 0;min-height:40px;font-weight:800}
 #cel-pct.word{font-size:44px}
+.testlink{display:inline-block;margin-top:6px;font-size:14px;font-weight:600;color:#fbbf8a}
 </style>
 </head>
 <body>
@@ -238,6 +239,7 @@ body.feel #join .feel-only{display:block!important}
     <button type="button" id="j-power" aria-pressed="true">With watts<small>I know my FTP</small></button>
   </div></div>
   <label for="j-ftp" class="pw-only">Your FTP (watts)</label><input id="j-ftp" class="pw-only" inputmode="numeric" placeholder="200">
+  <a id="j-test" class="pw-only testlink" href="../test/">Don't know your FTP? Take a test (20 to 45 min)</a>
   <label for="j-maxhr"><span class="pw-only">Max heart rate (optional, for the coach's alerts)</span><span class="feel-only">Your age or max heart rate (optional, sets your heart-rate targets)</span></label><input id="j-maxhr" inputmode="numeric" placeholder="185">
   <label for="j-room">Room code</label><input id="j-room" maxlength="8" autocapitalize="characters" placeholder="Given by your coach">
   <div class="row" style="margin-top:16px">

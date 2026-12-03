@@ -1185,6 +1185,13 @@
   $("j-maxhr").value = store("ll-maxhr") || "";
   $("j-room").value = room;
   setMode(qs.get("mode") === "feel" ? "feel" : store("ll-mode") || "power");
+  $("j-test").onclick = function (ev) { // keep what was typed, then come back to this room with the result
+    ev.preventDefault();
+    store("ll-name", $("j-name").value.trim().slice(0, 20));
+    var code = ($("j-room").value || room || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+    location.href = "../test/?return=" + encodeURIComponent("../room/" + (code ? "?room=" + code : "")) + (SIM ? "&sim=1" : "");
+  };
+  if (store("ll-ftp-new")) { store("ll-ftp-new", ""); try { localStorage.removeItem("ll-ftp-new"); } catch (e) {} toast("FTP from your test: " + $("j-ftp").value + " W"); }
   $("j-feel").onclick = function () { setMode("feel"); };
   $("j-power").onclick = function () { setMode("power"); };
   $("j-athlete").onclick = function () { start("athlete"); };

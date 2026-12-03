@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Livelap · FTP test</title>
+<style>
+:root{--bg:#07101a;--card:#0f1b2a;--card2:#0b1622;--line:#27384f;--ink:#f3f6fa;--mute:#93a3b8;--acc:#ea6a12;--on:#22a55b;--warn:#f5a05c;color-scheme:dark;
+--z1:#8a94a6;--z2:#3b82f6;--z3:#22a55b;--z4:#d9a400;--z5:#ea6a12;--z6:#e03b3b;--z7:#8b45c9}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+body{padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+main{max-width:560px;margin:0 auto}
+.logo{font-weight:800;font-size:22px;letter-spacing:-.5px}.logo span{color:var(--acc)}
+h1{font-size:26px;margin:10px 0 2px;letter-spacing:-.5px}h2{font-size:19px;margin:0 0 10px}h3{font-size:16px;margin:18px 0 4px}
+.sub,.h{color:var(--mute)}.h{font-size:14px;margin:8px 0 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:12px}
+button{min-height:46px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card2);color:var(--ink);font:600 15px/1.2 inherit;font-family:inherit;cursor:pointer}
+button.p{background:var(--acc);border-color:var(--acc);color:#07101a;width:100%}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #3b82f6;outline-offset:2px}
+.opt{display:block;width:100%;text-align:left;margin-bottom:8px;padding:12px 14px;border:2px solid var(--line);min-height:0}
+.opt b{display:block;font-size:17px}.opt span{color:var(--mute);font-size:14px;font-weight:500}
+.opt[aria-pressed=true]{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 12%,var(--card2))}
+label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
+input,select{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card2);color:var(--ink);padding:0 12px;font-size:16px;font-family:inherit;width:100%}
+input[type=range]{padding:0}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.chk{display:flex;gap:10px;align-items:center;min-height:44px;margin:4px 0 0;color:var(--ink);font-size:15px}.chk input{width:22px;min-height:22px;height:22px}
+.st{font-size:14px;color:var(--mute);margin:8px 0 0}.st.ok{color:#6ee7a0;font-weight:700}
+.err{color:var(--warn);font-weight:700;min-height:22px;margin:0 0 8px}
+.ph{font-size:24px;font-weight:800}
+.clock{font-size:clamp(64px,20vw,96px);font-weight:900;line-height:1;letter-spacing:-2px;font-variant-numeric:tabular-nums;margin:6px 0}
+.bar{display:flex;gap:3px;height:10px;margin:12px 0}.bar i{display:block;border-radius:3px;background:var(--line)}.bar i.d{background:var(--on)}.bar i.on{background:var(--acc)}
+.nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+.nums div{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:8px 10px;min-width:0}
+.nums b{display:block;font-size:34px;font-weight:900;line-height:1.05;font-variant-numeric:tabular-nums}.nums span{font-size:12px;color:var(--mute)}
+.nav{display:flex;gap:8px;margin-top:10px}.nav .p{flex:1;width:auto}
+.big{display:flex;align-items:baseline;gap:8px}.big b{font-size:64px;font-weight:900;line-height:1;color:#fbbf8a}
+.z{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.z i{width:10px;height:34px;border-radius:3px}.z small{display:block;color:var(--mute);font-size:13px}.z em{font-style:normal;font-weight:800;font-variant-numeric:tabular-nums}
+.back{color:var(--mute);font-size:14px;text-decoration:none;display:inline-block;margin-top:4px}
+</style>
+</head>
+<body>
+<main>
+<div class="logo">live<span>lap</span></div>
+<h1>FTP test</h1>
+<p class="sub">Your FTP (functional threshold power) sets the watt targets in every session. Take this test once, solo, then every 6 to 8 weeks.</p>
+
+<div id="v1">
+ <div class="card">
+  <h2>1. Choose your test</h2>
+  <div id="opts"></div>
+  <div id="lvw" hidden><label for="lvl">Ramp starting point</label><select id="lvl"><option value="60,10">Beginner: 60 W, +10 W per minute</option><option value="100,20" selected>Regular: 100 W, +20 W per minute</option><option value="130,25">Experienced: 130 W, +25 W per minute</option></select></div>
+  <p class="h">Only test when you're healthy, rested and well hydrated. Stop if you feel unwell or in pain.</p>
+ </div>
+ <div class="card">
+  <h2>2. Connect your sensors</h2>
+  <div class="row2"><button id="cbp">Trainer or power meter</button><button id="cbh">Heart rate</button></div>
+  <p class="st" id="bps" role="status">No power sensor connected.</p>
+  <p class="st" id="bhs" role="status">Heart rate is optional.</p>
+  <label class="chk" id="ergw" hidden><input type="checkbox" id="erg" checked> ERG: my trainer sets the ramp power for me</label>
+  <p class="h">On iPhone, open this page in the Bluefy app. On Android, use Chrome. Close Zwift or other apps connected to your sensors.</p>
+ </div>
+ <div class="card" id="demo" hidden>
+  <h2>Demo mode</h2>
+  <label class="chk"><input type="checkbox" id="auto" checked> Simulate a rider (no sensor)</label>
+  <div class="row2">
+   <div><label for="sf">Simulated FTP (W)</label><input type="number" id="sf" value="230" inputmode="numeric" min="80" max="450"></div>
+   <div><label for="spd">Time speed</label><select id="spd"><option value="1">Real time</option><option value="10">× 10</option><option value="30" selected>× 30</option></select></div>
+  </div>
+ </div>
+ <p class="err" id="e1" role="alert"></p>
+ <button class="p" id="st">Start the test</button>
+ <a class="back" id="back1" href="../room/">← Back to the room</a>
+</div>
+
+<div id="v2" hidden>
+ <div class="card">
+  <div class="ph" id="pn"></div>
+  <div class="h" id="pt" style="margin:2px 0 0"></div>
+  <div class="clock" id="ck">0:00</div>
+  <div class="bar" id="br"></div>
+  <div class="nums"><div><b id="lw">0</b><span>Power (W)</span></div><div><b id="tg">–</b><span>Target (W)</span></div><div><b id="av">–</b><span>Average (W)</span></div></div>
+  <div class="h" id="hrl" hidden>Heart rate <b id="hrv">–</b> bpm</div>
+  <p class="err" id="sig" role="alert"></p>
+  <div id="sl" hidden><label for="pw">Power (no sensor)</label><input type="range" id="pw" min="0" max="500" step="5" value="0"></div>
+  <div class="nav"><button class="p" id="pp">Pause</button><button id="sp">Quit</button></div>
+ </div>
+</div>
+
+<div id="v3" hidden>
+ <div class="card">
+  <h2 id="rt"></h2>
+  <div class="big"><b id="rf">0</b><span>W FTP</span></div>
+  <p class="h" id="rm"></p><p class="h" id="rh"></p>
+  <button class="p" id="use" style="margin-top:14px">Use this FTP in the room</button>
+  <h3>Your power zones</h3><div id="rz"></div>
+  <div class="nav"><button id="again" style="flex:1">Retake a test</button></div>
+  <p class="h">An estimate: your coach can fine-tune it after a few sessions.</p>
+ </div>
+</div>
+</main>
+<script src="../ble.js"></script>
+<script>
+(function () {
+"use strict";
+var $ = function (i) { return document.getElementById(i); };
+var qs = new URLSearchParams(location.search), SIM = qs.get("sim") === "1";
+// Where to go back: only a page of this site (never an outside address)
+var RET = (function () { var r = qs.get("return") || "../room/"; return /^\.\.\/room\/(\?[A-Za-z0-9=&%._-]*)?$/.test(r) ? r : "../room/"; })();
+$("back1").href = RET;
+function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+
+// ---- tests: phases, and the factor from measured power to FTP (same as src/zones/zones.ts) ----
+var T = {
+  ramp: { n: "Ramp test", d: "About 20 min · short and progressive · best with ERG", k: 0.75, ph: [
+    { n: "Warm-up", d: 300, t: "Ride easy." },
+    { n: "Ramp", d: 1e9, ramp: 1, t: "Power goes up every minute. Hold on as long as you can, then tap “I'm done”." }] },
+  t20: { n: "20-minute test", d: "About 45 min · the classic", k: 0.95, ph: [
+    { n: "Warm-up", d: 600, t: "Ride easy, you can talk." },
+    { n: "Opener", d: 180, g: 1.1, t: "A hard but controlled effort to wake up the legs." },
+    { n: "Recovery", d: 300, g: 0.45, t: "Very easy. Take a few sips." },
+    { n: "20-minute effort", d: 1200, m: 1, g: 1.053, t: "As hard as you can hold for 20 minutes, at a steady power. Don't start too hard." },
+    { n: "Cool-down", d: 300, g: 0.4, t: "Spin very easy." }] },
+  t8: { n: "2 × 8-minute test", d: "About 45 min · two shorter efforts", k: 0.9, ph: [
+    { n: "Warm-up", d: 900, t: "Ride easy, with a few short accelerations." },
+    { n: "Effort 1 of 2", d: 480, m: 1, g: 1.11, t: "All out, at a steady power." },
+    { n: "Recovery", d: 600, g: 0.45, t: "Very easy. Drink up." },
+    { n: "Effort 2 of 2", d: 480, m: 1, g: 1.1, t: "Same effort as the first." },
+    { n: "Cool-down", d: 300, g: 0.4, t: "Spin very easy." }] }
+};
+var ZN = ["Recovery", "Endurance", "Tempo", "Threshold", "VO2max", "Anaerobic", "Sprint"], TW = [0, 0.56, 0.76, 0.91, 1.06, 1.21, 1.51], PC = ["≤ 55%", "56–75%", "76–90%", "91–105%", "106–120%", "121–150%", "> 150%"];
+
+// ---- sensors (shared Livelap layer: works in Bluefy and Chrome) ----
+var B = window.LivelapBLE, pwNow = 0, pwT = 0, hrNow = 0, hrT = 0, hasPw = false, hasHr = false, ergCap = false;
+var power = new B.Link("power", {
+  state: function (s, i) {
+    hasPw = s === "connected"; ergCap = hasPw && !!(i && i.erg);
+    $("bps").textContent = s === "connected" ? "Connected: " + (i.name || "power") + (i.erg ? " (smart trainer)" : "") : s === "connecting" ? "Connecting…" : s === "reconnecting" ? "Signal lost, reconnecting…" : "No power sensor connected.";
+    $("bps").className = "st" + (hasPw ? " ok" : ""); $("ergw").hidden = !ergCap;
+    if (hasPw) $("auto").checked = false;
+  },
+  data: function (d) { if (d.w != null) { pwNow = d.w; pwT = Date.now(); } },
+  log: function (t) { $("bps").textContent = t; }
+});
+var hrm = new B.Link("hr", {
+  state: function (s, i) { hasHr = s === "connected"; $("bhs").textContent = hasHr ? "Connected: " + (i.name || "heart rate") : s === "connecting" ? "Connecting…" : "Heart rate is optional."; $("bhs").className = "st" + (hasHr ? " ok" : ""); },
+  data: function (d) { if (d.bpm != null) { hrNow = d.bpm; hrT = Date.now(); } },
+  log: function (t) { $("bhs").textContent = t; }
+});
+$("cbp").onclick = function () { if (!B.available()) { $("bps").textContent = "No Bluetooth here: on iPhone open this page in Bluefy, on Android use Chrome."; return; } power.pick(); };
+$("cbh").onclick = function () { if (!B.available()) { $("bhs").textContent = "No Bluetooth here: on iPhone open this page in Bluefy, on Android use Chrome."; return; } hrm.pick(); };
+$("demo").hidden = !SIM; if (!SIM) $("auto").checked = false;
+
+// ---- test engine ----
+var sel = "ramp", TS, I, E, S, N, last, run, tm, p, st0, sp0, ftpS, auto, live, speed, ac, HS, HN, hrmax, lowFor, result = null;
+function beep() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); var o = ac.createOscillator(), a = ac.createGain(); o.frequency.value = 880; a.gain.value = 0.15; o.connect(a); a.connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.25); } catch (e) {} }
+function mk() {
+  $("opts").innerHTML = Object.keys(T).map(function (k) { return '<button class="opt" data-k="' + k + '" aria-pressed="' + (k === sel) + '"><b>' + T[k].n + "</b><span>" + T[k].d + "</span></button>"; }).join("");
+  [].forEach.call(document.querySelectorAll(".opt"), function (b) { b.onclick = function () { sel = b.dataset.k; mk(); }; });
+  $("lvw").hidden = sel !== "ramp";
+}
+mk();
+function fmt(s) { return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2); }
+function show(n) { for (var i = 1; i <= 3; i++) $("v" + i).hidden = i !== n; window.scrollTo(0, 0); }
+function stepW(j) { return st0 + sp0 * j; }
+function ergWanted() { return live && ergCap && $("erg").checked; }
+$("st").onclick = function () {
+  var f = +$("sf").value; auto = $("auto").checked; live = hasPw && !auto;
+  if (auto && !(f >= 80 && f <= 450)) { $("e1").textContent = "Simulated FTP must be between 80 and 450 W."; return; }
+  if (!auto && !hasPw && !SIM) { $("e1").textContent = "Connect your trainer or power meter first."; return; }
+  $("e1").textContent = ""; TS = T[sel]; ftpS = f; speed = live ? 1 : +$("spd").value; var l = $("lvl").value.split(","); st0 = +l[0]; sp0 = +l[1];
+  I = 0; E = 0; S = []; N = []; HS = []; HN = []; hrmax = 0; last = null; lowFor = 0; p = auto ? 40 : 0; run = true;
+  $("pp").textContent = "Pause"; $("sl").hidden = auto || live; $("pw").value = 0;
+  $("br").innerHTML = TS.ph.map(function (x) { return '<i style="flex:' + (x.ramp ? 400 : x.d) + '"></i>'; }).join("");
+  $("sp").textContent = sel === "ramp" ? "I'm done" : "Quit";
+  if (live && ergCap) power.ergOff();
+  beep(); show(2); render(); clearInterval(tm); tm = setInterval(tick, 1000);
+};
+function sec() {
+  var f = TS.ph[I], g;
+  if (auto) { g = f.ramp ? stepW(Math.floor(E / 60)) : ftpS * (f.g || 0.55); p += (g - p) * 0.3 + (Math.random() - 0.5) * ftpS * 0.03; p = Math.max(0, p); }
+  else if (live) p = Date.now() - pwT < 4000 ? pwNow : 0; else p = +$("pw").value;
+  if (f.m) { S[I] = (S[I] || 0) + p; N[I] = (N[I] || 0) + 1; }
+  if (Date.now() - hrT < 4000 && hrNow > 0) { hrmax = Math.max(hrmax, hrNow); if (f.m) { HS[I] = (HS[I] || 0) + hrNow; HN[I] = (HN[I] || 0) + 1; } }
+  E++;
+  if (f.ramp) {
+    var tgt = stepW(Math.floor(E / 60));
+    if (E % 60 === 1 && ergWanted()) power.setErg(tgt);
+    if (E % 60 === 0) { last = stepW(E / 60 - 1); beep(); if (auto && stepW(E / 60) > ftpS / 0.75) return true; }
+    // a real rider who can no longer hold the step: stop by itself after 10 s under 60% of the target
+    if (live && E > 60) { lowFor = p < 0.6 * tgt ? lowFor + 1 : 0; if (lowFor >= 10) return true; }
+  } else if (E >= f.d) {
+    I++; E = 0; beep();
+    if (I >= TS.ph.length) return true;
+    if (TS.ph[I].ramp && ergWanted()) power.setErg(stepW(0));
+  }
+  return false;
+}
+function tick() { if (!run) return; for (var k = 0; k < speed; k++) { if (sec()) { finish(); return; } } render(); }
+function render() {
+  var f = TS.ph[I];
+  $("hrl").hidden = !hasHr; if (hasHr) $("hrv").textContent = Date.now() - hrT < 4000 ? hrNow : "–";
+  $("sig").textContent = live && Date.now() - pwT >= 4000 ? "No power signal. Check your sensor connection." : "";
+  $("pn").textContent = f.ramp ? "Ramp · step " + (Math.floor(E / 60) + 1) : f.n; $("pt").textContent = f.t;
+  $("ck").textContent = f.ramp ? fmt(60 - (E % 60)) : fmt(f.d - E);
+  $("lw").textContent = Math.round(p);
+  $("tg").textContent = f.ramp ? stepW(Math.floor(E / 60)) : "–";
+  $("av").textContent = f.m && N[I] ? Math.round(S[I] / N[I]) : "–";
+  [].forEach.call($("br").children, function (el, i) { el.className = i < I ? "d" : i === I ? "on" : ""; });
+}
+$("pp").onclick = function () { run = !run; this.textContent = run ? "Pause" : "Resume"; };
+$("sp").onclick = function () { if (TS.ph[I].ramp) finish(); else { clearInterval(tm); if (live && ergCap) power.ergOff(); show(1); } };
+$("pw").oninput = function () { p = +this.value; $("lw").textContent = this.value; };
+function finish() {
+  clearInterval(tm); if (live && ergCap) power.ergOff();
+  var f, avg = [];
+  if (sel === "ramp") {
+    if (last === null) { $("e1").textContent = "Test too short: stop only after at least one full ramp step."; show(1); return; }
+    f = Math.round(last * T.ramp.k); $("rm").textContent = "Last full step: " + last + " W × 75%.";
+  } else {
+    S.forEach(function (s, i) { if (N[i] > 0) avg.push(Math.round(s / N[i])); });
+    if (!avg.length) { $("e1").textContent = "Incomplete test: ride through the full efforts."; show(1); return; }
+    var best = Math.max.apply(null, avg); f = Math.round(best * TS.k);
+    $("rm").textContent = (sel === "t20" ? "20-minute average: " : "Best 8-minute average: ") + best + " W × " + Math.round(TS.k * 100) + "%.";
+  }
+  f = Math.max(80, Math.min(500, f));
+  var ha = []; HS.forEach(function (x, i) { if (HN[i] > 0) ha.push(x / HN[i]); });
+  $("rh").textContent = hrmax ? "Max heart rate seen: " + hrmax + " bpm." + (ha.length && sel !== "ramp" ? " Average over the effort: " + Math.round(ha.reduce(function (a, b) { return a + b; }, 0) / ha.length) + " bpm, a rough guide to your threshold heart rate." : "") : "";
+  $("rt").textContent = T[sel].n + " complete"; $("rf").textContent = f;
+  $("rz").innerHTML = TW.map(function (x, i) {
+    var lo = Math.round(x * f), hi = i < 6 ? Math.round(TW[i + 1] * f) - 1 : 0, r = i === 0 ? "≤ " + hi : i === 6 ? "≥ " + lo : lo + "–" + hi;
+    return '<div class="z"><i style="background:var(--z' + (i + 1) + ')"></i><div><b>Z' + (i + 1) + " · " + ZN[i] + "</b><small>" + PC[i] + " of FTP</small></div><em>" + r + " W</em></div>";
+  }).join("");
+  result = { ftp: f, hrmax: hrmax };
+  show(3);
+}
+$("use").onclick = function () {
+  if (!result) return;
+  store("ll-ftp", String(result.ftp)); store("ll-mode", "power"); store("ll-ftp-new", "1");
+  if (result.hrmax && !(+store("ll-maxhr") >= 100)) store("ll-maxhr", String(result.hrmax));
+  location.href = RET;
+};
+$("again").onclick = function () { show(1); };
+})();
+</script>
+</body>
+</html>

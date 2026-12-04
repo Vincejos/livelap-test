@@ -57,6 +57,24 @@
       }, []),
       [["Aero tempo", [200, 210], 360, [80, 85], "Aero position", 1], ["Aero surge", [260, 270], 120, [90, 95], "Aero position", 1], ["Easy", [160, 170], 120, [80, 85], "Sit up"]],
       [["Cool-down 1/2", [130, 140], 150, [80, 85]], ["Cool-down 2/2", [100, 110], 150, [85, 90]]]) };
+  PLANS.return2x = { name: "Comeback tempo 2 × 12 min · 45 min", ref: 280,
+    notes: "Drink 25 oz (750 mL) during the session. Shift gears to hit both the cadence and the power ranges.",
+    steps: [].concat([["Warm-up 1/4", [70, 80], 150, [80, 85]], ["Warm-up 2/4", [100, 110], 150, [85, 90]], ["Warm-up 3/4", [130, 140], 300, [85, 90]], ["Warm-up 4/4", [160, 170], 300, [85, 90]]],
+      [1, 2].reduce(function (a, k) {
+        var cue = k === 1 ? "Sit up" : "Aero position";
+        return a.concat([["Set " + k + "/2 · tempo", [180, 190], 240, [80, 85], cue, 1], ["Set " + k + "/2 · step up", [220, 230], 120, [80, 85], cue, 1],
+          ["Set " + k + "/2 · tempo +", [200, 210], 180, [80, 85], cue, 1], ["Set " + k + "/2 · surge", [240, 250], 60, [80, 85], cue, 1], ["Set " + k + "/2 · easy", [160, 170], 150, [80, 85], cue]]);
+      }, []),
+      [["Cool-down 1/2", [130, 140], 150, [80, 85]], ["Cool-down 2/2", [100, 110], 150, [85, 90]]]) };
+  PLANS.returnpos = { name: "Comeback positions · 45 min", ref: 280,
+    notes: "Drink 25 oz (750 mL) during the session. Shift gears to hit both the cadence and the power ranges.",
+    steps: [].concat([["Warm-up 1/4", [70, 80], 150, [80, 85]], ["Warm-up 2/4", [100, 110], 150, [85, 90]], ["Warm-up 3/4", [130, 140], 300, [85, 90]], ["Warm-up 4/4", [160, 170], 300, [85, 90]]],
+      [["Tempo", [200, 210], 210, [80, 85], "Sit up", 1], ["Aero", [160, 170], 90, [80, 85], "Aero position"],
+       ["Tempo +", [220, 230], 210, [80, 85], "Sit up", 1], ["Aero", [160, 170], 90, [80, 85], "Aero position"],
+       ["Steady", [180, 190], 300, [80, 85], "Sit up", 1],
+       ["Tempo +", [220, 230], 210, [80, 85], "Sit up", 1], ["Aero", [160, 170], 90, [80, 85], "Aero position"],
+       ["Tempo", [200, 210], 210, [80, 85], "Sit up", 1], ["Aero", [160, 170], 90, [80, 85], "Aero position"]],
+      [["Cool-down 1/2", [130, 140], 150, [80, 85]], ["Cool-down 2/2", [100, 110], 150, [85, 90]]]) };
   function steps(key, ref) {
     var P = PLANS[key] || PLANS.quick;
     if (!P.ref) return P.steps.map(function (s) { return { name: s[0], pct: s[1], dur: s[2] }; });

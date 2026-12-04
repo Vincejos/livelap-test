@@ -10,6 +10,7 @@
   var qs = new URLSearchParams(location.search);
   var LOCAL = qs.get("local") === "1";
   var SIM = qs.get("sim") === "1";
+  var SOLO = false; // a rider alone: the page runs the workout clock itself, no live server
 
   // ---------- icons (inline SVG, stroke = currentColor) ----------
   var I = {
@@ -131,7 +132,7 @@
   var transport = null;
 
   function elapsedNow() {
-    if (me.role === "coach") return session.running ? session.elapsed + (Date.now() - session.startLocal) / 1000 : session.elapsed;
+    if (me.role === "coach" || SOLO) return session.running ? session.elapsed + (Date.now() - session.startLocal) / 1000 : session.elapsed;
     return session.running ? session.elapsed + (Date.now() - session.recvAt) / 1000 : session.elapsed;
   }
   function current() {
@@ -602,7 +603,7 @@
   function renderRider() {
     var now = Date.now();
     var w = stale(live.wAt) ? null : live.w, cad = stale(live.cadAt) ? null : live.cad, bpm = stale(live.bpmAt) ? null : live.bpm;
-    var c = current(), coachGone = !session.coachAt || now - session.coachAt > 6000;
+    var c = current(), coachGone = !SOLO && (!session.coachAt || now - session.coachAt > 6000);
     var ready = !!(c && !coachGone);
     $("wait").hidden = ready; $("ride").hidden = !ready;
     $("r-w").textContent = w == null ? "--" : w;
@@ -639,7 +640,7 @@
       $("r-w").textContent = lv.rpe;
       $("r-next").textContent = nl ? "Next · " + c.next.name + " · " + clock(c.next.dur) + " · Level " + nl.n + ", " + nl.name.toLowerCase() + (c.next.cad ? " · " + cadTxt(c.next) : "") : "Last interval, give it all";
       var fl = { easy: "Easy · " + lv.talk.toLowerCase(), settle: lv.talk + (band ? " · aim " + band : ""), feel: lv.talk, on: "Right in the zone · " + band, build: "A little more · aim " + band, high: "Ease off a little · aim " + band }[fs];
-      if (!session.running) fl = "Paused by the coach";
+      if (!session.running) fl = SOLO ? "Paused" : "Paused by the coach";
       $("r-state").textContent = fl; $("r-state").className = "state " + fs;
       ring(c.into / c.step.dur * 1.5, fs);
     } else {
@@ -654,12 +655,16 @@
       var ratio = a3 == null ? null : a3 / c.target;
       var st = judge(ratio, wp(c.step), c.into, w == null);
       var label = { on: "On target", under: "Push +" + Math.max(1, Math.round(c.target - a3)) + " W", over: "Ease off −" + Math.max(1, Math.round(a3 - c.target)) + " W", easy: "Easy, recover", settle: "Settle in · " + wTxt(c.step, me.ftp, session.mult / 100 * myMult / 100) + " W", none: "No power data" }[st];
-      if (!session.running) label = "Paused by the coach";
+      if (!session.running) label = SOLO ? "Paused" : "Paused by the coach";
       $("r-state").textContent = label; $("r-state").className = "state " + st;
       ring(ratio == null ? 0 : ratio, st);
       if (me.mode !== "feel" && ergOn && power && power.control && c.target && c.target !== lastErgTarget && session.running) { lastErgTarget = c.target; power.setErg(c.target); }
     }
-    $("r-coach").textContent = "with " + (session.coachName || "Coach");
+    $("r-coach").textContent = SOLO ? "Solo ride · tips from the Livelap co-coach" : "with " + (session.coachName || "Coach");
+    if (SOLO) {
+      $("s-pause").textContent = c.done ? "My debrief" : session.running ? "Pause" : "Resume";
+      $("s-skip").style.display = c.done ? "none" : ""; $("s-end").textContent = c.done ? "New workout" : "End";
+    }
     $("r-cue").hidden = !(c.step && c.step.cue); $("r-cue").textContent = c.step && c.step.cue ? c.step.cue : "";
     $("r-cadt").textContent = c.step && c.step.cad ? "cadence · target " + cadTxt(c.step) : "cadence";
     $("r-notes").textContent = planNotes(session.plan);
@@ -740,6 +745,7 @@
     game.trace.push({ e: c.elapsed, p: w == null ? null : w / me.ftp * 100, hr: hrNow });
     if (game.trace.length > 7200) game.trace.shift();
     game.stepLog.push(st);
+    if (SOLO) { solo.log.push({ e: Math.round(c.elapsed), i: c.i, into: c.into, w: w, hr: hrNow, cad: stale(live.cadAt) ? null : live.cad, t: Math.round(c.target) }); if (solo.log.length > 7200) solo.log.shift(); }
     var got = me.mode === "feel" ? { pts: EF.points(st), streak: game.streak + 1 } : pointsFor(st, ratio, game.streak, !!w);
     game.pts += got.pts; game.streak = got.streak;
     game.best = Math.max(game.best, game.streak);
@@ -1163,6 +1169,68 @@
     if (c) { ctx.fillStyle = "#f3f6fa"; ctx.fillRect(Math.min(W - 2, X(now)) - 1, 0, 2, H); }
   }
 
+  // ---------- solo ride: the page is its own coach ----------
+  var solo = { log: [], rpe: {}, cool: {}, lastCue: 0, debriefed: false };
+  function soloRider() {
+    return { id: me.id, name: me.name, mode: me.mode, rpe: solo.rpe, ftp: me.ftp, maxhr: me.maxhr, mult: myMult, log: solo.log,
+      hr: stale(live.bpmAt) ? null : live.bpm, cad: stale(live.cadAt) ? null : live.cad, stale: false };
+  }
+  function soloShowPlan() { var k = $("s-plan").value, st = steps(k); $("s-about").textContent = Math.round(totalOf(st) / 60) + " min · " + st.length + " blocks" + (planNotes(k) ? " · " + planNotes(k) : ""); }
+  function soloStart() {
+    var k = $("s-plan").value;
+    session.plan = k; session.ref = PLANS[k].ref || 0; session.steps = steps(k, session.ref); session.mult = 100;
+    session.elapsed = 0; session.startLocal = Date.now(); session.running = true;
+    game.pts = 0; game.streak = 0; game.best = 0; game.lastIdx = -1; game.stepLog = []; game.ws = []; game.trace = [];
+    solo.log = []; solo.rpe = {}; solo.cool = {}; solo.lastCue = Date.now(); solo.debriefed = false; lastErgTarget = null;
+    $("set-sheet").hidden = true; $("debrief-sheet").hidden = true; wakeLock();
+  }
+  function soloPause() {
+    if (!session.steps) return;
+    var c = current();
+    if (c && c.done) { soloDebrief(); return; }
+    if (session.running) { session.elapsed = elapsedNow(); session.running = false; if (power && power.control) { power.ergOff(); lastErgTarget = null; } }
+    else { session.startLocal = Date.now(); session.running = true; lastErgTarget = null; }
+  }
+  function soloSkip() {
+    var c = current(); if (!c || c.done) return;
+    session.elapsed = c.elapsed + c.remaining; session.startLocal = Date.now();
+  }
+  function soloEnd() {
+    var c = current();
+    if (c && c.done) { session.plan = null; session.steps = null; session.running = false; $("debrief-sheet").hidden = true; if (power && power.control) power.ergOff(); return; }
+    if (!confirm("End the workout now?")) return;
+    soloFinish();
+  }
+  function soloFinish() {
+    session.elapsed = totalOf(session.steps); session.running = false;
+    if (power && power.control) { power.ergOff(); lastErgTarget = null; }
+    soloDebrief();
+  }
+  function soloDebrief() {
+    solo.debriefed = true;
+    if (!window.CoCoach || !solo.log.length) { $("debrief-text").textContent = "Not enough data for a debrief: connect your sensors and ride at least a few minutes."; }
+    else $("debrief-text").textContent = window.CoCoach.debrief(soloRider(), session.steps, "Livelap co-coach").text;
+    $("debrief-sheet").hidden = false;
+  }
+  function soloTick() { // once per second: end of the workout, co-coach tips every 5 s (90 s cooldown per kind of tip)
+    if (!session.steps) return;
+    var c = current(), now = Date.now();
+    if (session.running && c && c.done) { soloFinish(); return; }
+    if (!session.running || !c || c.done || !window.CoCoach || now - solo.lastCue < 5000) return;
+    solo.lastCue = now;
+    var cs = window.CoCoach.cues([soloRider()], { steps: session.steps, cur: c, running: true }).filter(function (x) { return x.msg && !(solo.cool[x.type] > now); });
+    if (!cs.length) return;
+    solo.cool[cs[0].type] = now + 90000;
+    toast("Co-coach: " + cs[0].msg, "coach");
+  }
+  function initSolo() {
+    document.body.classList.add("solo");
+    $("conn").textContent = "Solo ride"; $("conn").className = "pill";
+    $("s-plan").innerHTML = Object.keys(PLANS).map(function (k) { return '<option value="' + k + '">' + esc(PLANS[k].name) + "</option>"; }).join("");
+    $("s-plan").onchange = soloShowPlan; soloShowPlan();
+    $("s-start").onclick = soloStart; $("s-pause").onclick = soloPause; $("s-skip").onclick = soloSkip; $("s-end").onclick = soloEnd;
+  }
+
   // ---------- join ----------
   function share() {
     var url = location.origin + location.pathname + "?room=" + room + (LOCAL ? "&local=1" : "");
@@ -1189,15 +1257,16 @@
     $(role === "coach" ? "coach" : "athlete").hidden = false;
     $("room-code").textContent = room;
     document.body.classList.add(role === "coach" ? "is-coach" : "is-rider");
-    history.replaceState(null, "", "?room=" + room + (role === "coach" ? "&role=coach" : "") + (LOCAL ? "&local=1" : "") + (SIM ? "&sim=1" : ""));
-    transport = connect();
+    if (SOLO) history.replaceState(null, "", "?solo=1" + (SIM ? "&sim=1" : ""));
+    else history.replaceState(null, "", "?room=" + room + (role === "coach" ? "&role=coach" : "") + (LOCAL ? "&local=1" : "") + (SIM ? "&sim=1" : ""));
+    if (SOLO) initSolo(); else transport = connect();
     share(); initChat(); wakeLock();
     if (role === "coach") {
       initCoach();
       setInterval(coachBroadcast, 1000);
       setInterval(renderCoach, 500);
     } else {
-      initSensors(); initRiderVideo(); initSheets(); selfTile();
+      initSensors(); if (!SOLO) initRiderVideo(); initSheets(); selfTile();
       if (!(window.LivelapBLE && window.LivelapBLE.available()) && !SIM) $("set-sheet").hidden = true; else if (!SIM) $("set-sheet").hidden = false;
       $("m-down").onclick = function () { myMult = Math.max(70, myMult - 5); lastErgTarget = null; };
       $("m-up").onclick = function () { myMult = Math.min(130, myMult + 5); lastErgTarget = null; };
@@ -1210,12 +1279,14 @@
       $("cel-rpe").onclick = function (ev) {
         var b = ev.target.closest("button[data-rpe]"); if (!b || game.rpeFor == null) return;
         send("rpe", { id: me.id, i: game.rpeFor, v: +b.getAttribute("data-rpe") });
+        if (SOLO) solo.rpe[game.rpeFor] = +b.getAttribute("data-rpe");
         game.pts += EF.RPE_BONUS; game.rpeFor = null; toast("Thanks! +" + EF.RPE_BONUS + " Lap points");
       };
       ["d-feel", "d-power"].forEach(function (id) { $(id).onclick = function () { setMode(id === "d-feel" ? "feel" : "power"); store("ll-mode", me.mode); }; });
       setInterval(function () {
         if (SIM) simTick();
         riderSecond();
+        if (SOLO) { soloTick(); return; }
         send("m", { id: me.id, name: me.name, ftp: me.ftp, maxhr: me.maxhr, mult: myMult, mode: me.mode, pts: Math.round(game.pts), streak: game.streak, cam: !!rtc.cam,
           w: stale(live.wAt) ? null : live.w, hr: stale(live.bpmAt) ? null : live.bpm, cad: stale(live.cadAt) ? null : live.cad });
       }, 1000);
@@ -1240,6 +1311,8 @@
   $("j-power").onclick = function () { setMode("power"); };
   $("j-athlete").onclick = function () { start("athlete"); };
   $("j-coach").onclick = function () { start("coach"); };
+  $("j-solo").onclick = function () { SOLO = true; start("athlete"); };
+  if (qs.get("solo") === "1") $("j-solo").classList.add("p");
   if (qs.get("role") === "coach") $("j-coach").classList.add("p");
   (function serverCheck() {
     var el = $("srv");

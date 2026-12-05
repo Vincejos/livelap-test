@@ -226,6 +226,8 @@ body.feel #join .feel-only{display:block!important}
 body.solo .r-left,body.solo #chat-btn,body.solo .no-solo{display:none!important}
 @media(min-width:900px){body.solo .r-grid{grid-template-columns:minmax(0,640px)!important;justify-content:center}}
 #solo-pick select{width:100%}
+#r-check[hidden]{display:none!important}.fcheck{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px}.fcheck .lab{grid-column:1/-1}
+.fcheck button{padding:10px 4px;font-size:14px}.fcheck button[aria-pressed="true"]{border-color:var(--accent,#ea6a12);background:#2a1a10}
 .testlink{display:inline-block;margin-top:6px;font-size:14px;font-weight:600;color:#fbbf8a}
 </style>
 </head>
@@ -240,7 +242,7 @@ body.solo .r-left,body.solo #chat-btn,body.solo .no-solo{display:none!important}
   <label for="j-name">First name</label><input id="j-name" maxlength="20" autocomplete="given-name" placeholder="Alex">
   <div id="j-mode-wrap"><label>How do you ride?</label>
   <div class="seg" role="group" aria-label="How do you ride?">
-    <button type="button" id="j-feel" aria-pressed="false">By feel<small>No power meter needed</small></button>
+    <button type="button" id="j-feel" aria-pressed="false">By feel<small>No sensor needed</small></button>
     <button type="button" id="j-power" aria-pressed="true">With watts<small>I know my FTP</small></button>
   </div></div>
   <label for="j-ftp" class="pw-only">Your FTP (watts)</label><input id="j-ftp" class="pw-only" inputmode="numeric" placeholder="200">
@@ -286,11 +288,11 @@ body.solo .r-left,body.solo #chat-btn,body.solo .no-solo{display:none!important}
     </div>
     <div class="r-right">
       <div class="hero">
-        <div id="wait"><div class="no-solo"><p class="lab">Waiting</p><p style="font-size:20px;margin:6px 0">Waiting for the coach to start. Connect your sensors with the gear button meanwhile.</p></div>
+        <div id="wait"><div class="no-solo"><p class="lab">Waiting</p><p style="font-size:20px;margin:6px 0">Waiting for the coach to start. Sensors are optional: connect them with the Sensors button if you have some.</p></div>
           <div id="solo-pick" class="solo-only" style="flex-direction:column;gap:8px"><p class="lab">Ride solo</p>
             <label for="s-plan" style="margin:0">Workout</label><select id="s-plan"></select>
             <div class="small muted" id="s-about"></div>
-            <p class="small muted" style="margin:0">Connect your sensors with the Sensors button first. The co-coach gives you tips during the ride and a debrief at the end.</p>
+            <p class="small muted" style="margin:0">No sensor needed: ride by feel. If you have a trainer or a heart-rate strap, connect it with the Sensors button. The co-coach gives you tips during the ride and a debrief at the end.</p>
             <button class="p" id="s-start">Start the workout</button></div></div>
         <div id="ride" hidden>
           <div class="top-line"><span class="lab" id="r-iname">--</span><span class="zone" id="r-zone">--</span></div>
@@ -310,6 +312,8 @@ body.solo .r-left,body.solo #chat-btn,body.solo .no-solo{display:none!important}
               <div class="chipstat"><small id="r-cadt">cadence</small><b id="r-cad">--</b> <span class="small muted">rpm</span></div>
             </div>
           </div>
+          <div class="fcheck feel-only" id="r-check" role="group" aria-label="How does it feel?"><span class="lab">How does it feel? Your coach sees it</span>
+            <button data-fc="easy" aria-pressed="false">Too easy</button><button data-fc="ok" aria-pressed="false">Just right</button><button data-fc="hard" aria-pressed="false">Too hard</button></div>
           <div class="pts"><div><span class="lab">Lap points</span><div id="r-pts">0</div></div><div id="r-streak">on target = points</div></div>
           <div class="load pw-only" aria-label="Session load">
             <div title="Normalized power"><small>NP</small><b id="r-np">--</b><span> W</span></div>

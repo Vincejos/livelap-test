@@ -197,6 +197,7 @@
         var r = riders[p.id] || (riders[p.id] = { hist: [], log: [] });
         r.name = String(p.name || "Rider").slice(0, 20); r.ftp = +p.ftp || 200; r.maxhr = +p.maxhr || 0; r.mult = +p.mult || 100;
         r.w = typeof p.w === "number" ? p.w : null; r.hr = typeof p.hr === "number" ? p.hr : null; r.cad = typeof p.cad === "number" ? p.cad : null;
+        r.fc = p.fc === "easy" || p.fc === "ok" || p.fc === "hard" ? p.fc : null;
         r.pts = +p.pts || 0; r.streak = +p.streak || 0; r.cam = !!p.cam; r.at = Date.now(); r.mode = p.mode === "feel" ? "feel" : "power";
         if (r.w != null) { r.hist.push(r.w); if (r.hist.length > 90) r.hist.shift(); }
         if (me.role === "coach") coachLog(p.id, r);
@@ -627,6 +628,9 @@
     $("r-w").textContent = w == null ? "--" : w;
     $("r-cad").textContent = cad == null ? "--" : cad;
     $("r-hr").textContent = bpm == null ? "--" : bpm;
+    $("r-hr").parentNode.style.display = me.mode === "feel" && bpm == null ? "none" : "";
+    $("r-cad").parentNode.style.display = me.mode === "feel" && cad == null ? "none" : "";
+    $("r-check").hidden = !(c && c.step && !c.done && session.running);
     var hz = hrZone(bpm, me.maxhr);
     $("r-hrz").textContent = hz ? "Z" + hz + " · " + Math.round(bpm / me.maxhr * 100) + "% max" : "heart rate";
     $("r-pts").textContent = Math.round(game.pts);
@@ -753,7 +757,7 @@
     var w = stale(live.wAt) ? null : live.w;
     if (c.done) { celebrate(); return; }
     if (game.lastIdx !== -1 && c.i !== game.lastIdx) celebrate();
-    if (c.i !== game.lastIdx) { game.lastIdx = c.i; game.stepLog = []; game.stepPct = wp(c.step); game.stepLv = c.step.pct; game.stepName = c.step.name; vibrate(120); beep(880, 0.2); }
+    if (c.i !== game.lastIdx) { game.lastIdx = c.i; game.stepLog = []; game.stepPct = wp(c.step); game.stepLv = c.step.pct; game.stepName = c.step.name; setFeelCheck(null); vibrate(120); beep(880, 0.2); }
     if (c.remaining <= 3.5 && c.remaining > 0.5) beep(660, 0.08);
     var a3 = w == null ? null : w3();
     var ratio = a3 == null ? null : a3 / c.target;
@@ -906,7 +910,7 @@
       card.style.order = String((hrHigh ? 0 : { none: 1, under: 2, over: 3, build: 3, high: 3, on: 4, feel: 4, easy: 5, settle: 5 }[st]) * 100 + (r.name || "").charCodeAt(0) % 100);
       card.querySelector(".nm").textContent = r.name;
       card.querySelector(".avatar").textContent = initials(r.name);
-      card.querySelector(".chip").textContent = r.talking ? "Talking" : hrHigh ? "HR high" : { on: feel ? "In HR range" : "On target", under: "Under", over: "Over", none: "No data", easy: "Easy", settle: "Settling in", feel: "By feel", build: "Below HR range", high: "Above HR range" }[st];
+      card.querySelector(".chip").textContent = r.talking ? "Talking" : hrHigh ? "HR high" : feel && r.fc ? { easy: "Says: too easy", ok: "Says: just right", hard: "Says: too hard" }[r.fc] : { on: feel ? "In HR range" : "On target", under: "Under", over: "Over", none: "No data", easy: "Easy", settle: "Settling in", feel: "By feel", build: "Below HR range", high: "Above HR range" }[st];
       var flv = c && c.step ? EF.level(c.step.pct) : null, frg = flv ? EF.hrRange(flv, r.maxhr) : null;
       card.querySelector(".pct").textContent = feel ? (flv ? "L" + flv.n : "--") : ratio == null ? "--" : Math.round(ratio * 100) + "%";
       card.querySelector(".wt").textContent = feel ? (r.hr ? r.hr : "--") + (frg ? " / " + frg[0] + "-" + frg[1] : "") + " bpm" : (r.w == null ? "--" : r.w) + (t ? " / " + Math.round(t) : "") + " W";
@@ -1187,6 +1191,22 @@
     if (c) { ctx.fillStyle = "#f3f6fa"; ctx.fillRect(Math.min(W - 2, X(now)) - 1, 0, 2, H); }
   }
 
+  // ---------- feel check: no sensor needed, the rider says how it feels ----------
+  function setFeelCheck(v) {
+    me.fc = v;
+    [].forEach.call(document.querySelectorAll("#r-check [data-fc]"), function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-fc") === v)); });
+  }
+  function feelCheck(v) {
+    var c = current(), lv = c && c.step ? EF.level(c.step.pct) : null;
+    setFeelCheck(v);
+    var tip = v === "easy" ? "Pick it up a little" + (lv ? ": aim for " + lv.talk.toLowerCase() : "") + "."
+      : v === "hard" ? "Ease off: an easier gear or slower legs. Finishing comfortably is a win." : "Perfect, hold that.";
+    toast(tip, "coach");
+  }
+  function initFeelCheck() {
+    $("r-check").onclick = function (ev) { var b = ev.target.closest("[data-fc]"); if (b) feelCheck(b.getAttribute("data-fc")); };
+  }
+
   // ---------- solo ride: the page is its own coach ----------
   var solo = { log: [], rpe: {}, cool: {}, lastCue: 0, debriefed: false };
   function soloRider() {
@@ -1243,6 +1263,7 @@
   }
   function initSolo() {
     document.body.classList.add("solo");
+    $("r-check").querySelector(".lab").textContent = "How does it feel?";
     $("conn").textContent = "Solo ride"; $("conn").className = "pill";
     $("s-plan").innerHTML = Object.keys(PLANS).map(function (k) { return '<option value="' + k + '">' + esc(PLANS[k].name) + "</option>"; }).join("");
     $("s-plan").onchange = soloShowPlan; soloShowPlan();
@@ -1284,8 +1305,8 @@
       setInterval(coachBroadcast, 1000);
       setInterval(renderCoach, 500);
     } else {
-      initSensors(); if (!SOLO) initRiderVideo(); initSheets(); selfTile();
-      if (!(window.LivelapBLE && window.LivelapBLE.available()) && !SIM) $("set-sheet").hidden = true; else if (!SIM) $("set-sheet").hidden = false;
+      initSensors(); initFeelCheck(); if (!SOLO) initRiderVideo(); initSheets(); selfTile();
+      if (!(window.LivelapBLE && window.LivelapBLE.available()) && !SIM) $("set-sheet").hidden = true; else if (!SIM) $("set-sheet").hidden = me.mode === "feel";
       $("m-down").onclick = function () { myMult = Math.max(70, myMult - 5); lastErgTarget = null; };
       $("m-up").onclick = function () { myMult = Math.min(130, myMult + 5); lastErgTarget = null; };
       [].forEach.call(document.querySelectorAll("[data-react]"), function (b) {
@@ -1305,7 +1326,7 @@
         if (SIM) simTick();
         riderSecond();
         if (SOLO) { soloTick(); return; }
-        send("m", { id: me.id, name: me.name, ftp: me.ftp, maxhr: me.maxhr, mult: myMult, mode: me.mode, pts: Math.round(game.pts), streak: game.streak, cam: !!rtc.cam,
+        send("m", { id: me.id, name: me.name, ftp: me.ftp, maxhr: me.maxhr, mult: myMult, mode: me.mode, fc: me.fc || null, pts: Math.round(game.pts), streak: game.streak, cam: !!rtc.cam,
           w: stale(live.wAt) ? null : live.w, hr: stale(live.bpmAt) ? null : live.bpm, cad: stale(live.cadAt) ? null : live.cad });
       }, 1000);
       setInterval(renderRider, 250);

@@ -228,6 +228,7 @@ body.solo .r-left,body.solo #chat-btn,body.solo .no-solo{display:none!important}
 #solo-pick select{width:100%}
 #r-check[hidden]{display:none!important}.fcheck{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px}.fcheck .lab{grid-column:1/-1}
 .fcheck button{padding:10px 4px;font-size:14px}.fcheck button[aria-pressed="true"]{border-color:var(--accent,#ea6a12);background:#2a1a10}
+.toast.tap{cursor:pointer;text-decoration:underline dotted}
 .testlink{display:inline-block;margin-top:6px;font-size:14px;font-weight:600;color:#fbbf8a}
 </style>
 </head>
@@ -313,7 +314,7 @@ body.solo .r-left,body.solo #chat-btn,body.solo .no-solo{display:none!important}
               <div class="chipstat"><small id="r-cadt">cadence</small><b id="r-cad">--</b> <span class="small muted">rpm</span></div>
             </div>
           </div>
-          <div class="fcheck feel-only" id="r-check" role="group" aria-label="How does it feel?"><span class="lab">How does it feel? Your coach sees it</span>
+          <div class="fcheck" id="r-check" role="group" aria-label="How does it feel?"><span class="lab">How does it feel? Your coach sees it</span>
             <button data-fc="easy" aria-pressed="false">Too easy</button><button data-fc="ok" aria-pressed="false">Just right</button><button data-fc="hard" aria-pressed="false">Too hard</button></div>
           <div class="pts"><div><span class="lab">Lap points</span><div id="r-pts">0</div></div><div id="r-streak">on target = points</div></div>
           <div class="load pw-only" aria-label="Session load">
@@ -347,6 +348,7 @@ body.solo .r-left,body.solo #chat-btn,body.solo .no-solo{display:none!important}
     <div class="row" style="justify-content:space-between"><span class="lab">Sensors and settings</span><button id="set-close">Close</button></div>
     <div class="sensor" id="s-pw"><div><b>Trainer or power meter</b><div class="st">Not connected</div></div><button id="c-pw">Connect</button></div>
     <div class="sensor" id="s-hr"><div><b>Heart rate strap</b><div class="st">Not connected</div></div><button id="c-hr">Connect</button></div>
+    <div class="row" style="padding-top:8px"><input type="checkbox" id="voice" checked style="width:22px;min-height:22px"><label for="voice" style="margin:0;color:var(--ink)">Voice coach: read the tips out loud</label></div>
     <div class="row" id="erg-row" hidden style="padding-top:8px"><input type="checkbox" id="erg" checked style="width:22px;min-height:22px"><label for="erg" style="margin:0;color:var(--ink)">ERG: my trainer follows the targets</label></div>
     <div class="row" style="padding-top:8px;justify-content:space-between"><span class="small muted">Display</span><div class="seg" style="margin:0;flex:0 0 auto"><button type="button" id="d-feel" aria-pressed="false">Feel</button><button type="button" id="d-power" aria-pressed="true">Watts</button></div></div>
     <div class="row pw-only" style="padding-top:8px;justify-content:space-between"><span class="small muted">My intensity</span><div class="row" style="flex-wrap:nowrap"><button id="m-down" aria-label="Lower my intensity">− 5%</button><b id="r-mult" style="min-width:52px;text-align:center">100%</b><button id="m-up" aria-label="Raise my intensity">+ 5%</button></div></div>
@@ -439,6 +441,7 @@ body.solo .r-left,body.solo #chat-btn,body.solo .no-solo{display:none!important}
 <script src="../ble.js"></script>
 <script src="effort.js"></script>
 <script src="cocoach.js"></script>
+<script src="talk.js"></script>
 <script src="room.js"></script>
 </body>
 </html>

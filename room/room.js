@@ -217,7 +217,7 @@
       state: function (p) {
         if (me.role === "coach" || !p) return;
         if (session.ref !== (+p.ref || 0) && session.plan === p.plan) { session.ref = +p.ref || 0; session.steps = steps(p.plan, session.ref); }
-        if (session.plan !== p.plan || (+p.elapsed || 0) < session.elapsed - 5) { session.plan = p.plan; session.ref = +p.ref || 0; session.steps = steps(p.plan, session.ref); game.lastIdx = -1; game.ws = []; game.trace = []; game.pts = 0; game.streak = 0; }
+        if (session.plan !== p.plan || (+p.elapsed || 0) < session.elapsed - 5) { session.plan = p.plan; session.ref = +p.ref || 0; session.steps = steps(p.plan, session.ref); game.lastIdx = -1; game.ws = []; game.trace = []; game.pts = 0; game.streak = 0; newTalk(); }
         session.elapsed = +p.elapsed || 0; session.running = !!p.running; session.mult = +p.mult || 100;
         session.recvAt = Date.now(); session.coachAt = Date.now(); session.coachName = String(p.coach || "Coach").slice(0, 20);
         coachVideoInfo(p);
@@ -266,9 +266,10 @@
   function send(t, p) { if (transport) transport.send(t, p); }
 
   // ---------- toasts, reactions, confetti ----------
-  function toast(text, kind) {
-    var el = $("msg"); el.textContent = text; el.className = "toast " + (kind || ""); el.hidden = false;
-    clearTimeout(toast.t); toast.t = setTimeout(function () { el.hidden = true; }, 7000);
+  function toast(text, kind, onTap) {
+    var el = $("msg"); el.textContent = text; el.className = "toast " + (kind || "") + (onTap ? " tap" : ""); el.hidden = false;
+    el.onclick = onTap ? function () { el.onclick = null; el.hidden = true; onTap(); } : null;
+    clearTimeout(toast.t); toast.t = setTimeout(function () { el.hidden = true; el.onclick = null; }, onTap ? 12000 : 7000);
   }
   function floatReact(kind, from) {
     var box = $(me.role === "coach" ? "fx-c" : "fx-r"); if (!box || !REACT[kind]) return;
@@ -789,7 +790,7 @@
     var c = current();
     if (!c || !session.running) return;
     var w = stale(live.wAt) ? null : live.w;
-    if (c.done) { celebrate(); return; }
+    if (c.done) { celebrate(); talkEnd(); return; }
     if (game.lastIdx !== -1 && c.i !== game.lastIdx) celebrate();
     if (c.i !== game.lastIdx) { game.lastIdx = c.i; game.stepAt = Date.now(); game.stepLog = []; game.stepPct = wp(c.step); game.stepLv = c.step.pct; game.stepName = c.step.name; setFeelCheck(null); vibrate(120); beep(880, 0.2); }
     if (c.remaining <= 3.5 && c.remaining > 0.5) beep(660, 0.08);
@@ -804,6 +805,8 @@
     if (SOLO) { solo.log.push({ e: Math.round(c.elapsed), i: c.i, into: c.into, w: w, hr: hrNow, cad: stale(live.cadAt) ? null : live.cad, t: Math.round(c.target) }); if (solo.log.length > 7200) solo.log.shift(); }
     var got = me.mode === "feel" ? { pts: EF.points(st), streak: game.streak + 1 } : pointsFor(st, ratio, game.streak, !!w);
     game.pts += got.pts; game.streak = got.streak;
+    if (!talk) newTalk();
+    deliver(talk.tick(talkSample(c)));
     game.best = Math.max(game.best, game.streak);
   }
   function celebrate() {
@@ -944,7 +947,7 @@
       card.style.order = String((hrHigh ? 0 : { none: 1, under: 2, over: 3, build: 3, high: 3, on: 4, feel: 4, easy: 5, settle: 5 }[st]) * 100 + (r.name || "").charCodeAt(0) % 100);
       card.querySelector(".nm").textContent = r.name;
       card.querySelector(".avatar").textContent = initials(r.name);
-      card.querySelector(".chip").textContent = r.talking ? "Talking" : hrHigh ? "HR high" : feel && r.fc ? { easy: "Says: too easy", ok: "Says: just right", hard: "Says: too hard" }[r.fc] : { on: feel ? "In HR range" : "On target", under: "Under", over: "Over", none: "No data", easy: "Easy", settle: "Settling in", feel: "By feel", build: "Below HR range", high: "Above HR range" }[st];
+      card.querySelector(".chip").textContent = r.talking ? "Talking" : hrHigh ? "HR high" : r.fc ? { easy: "Says: too easy", ok: "Says: just right", hard: "Says: too hard" }[r.fc] : { on: feel ? "In HR range" : "On target", under: "Under", over: "Over", none: "No data", easy: "Easy", settle: "Settling in", feel: "By feel", build: "Below HR range", high: "Above HR range" }[st];
       var flv = c && c.step ? EF.level(c.step.pct) : null, frg = flv ? EF.hrRange(flv, r.maxhr) : null;
       card.querySelector(".pct").textContent = feel ? (flv ? "L" + flv.n : "--") : ratio == null ? "--" : Math.round(ratio * 100) + "%";
       card.querySelector(".wt").textContent = feel ? (r.hr ? r.hr : "--") + (frg ? " / " + frg[0] + "-" + frg[1] : "") + " bpm" : (r.wa == null ? "--" : r.wa) + (t ? " / " + Math.round(t) : "") + " W";
@@ -1225,17 +1228,64 @@
     if (c) { ctx.fillStyle = "#f3f6fa"; ctx.fillRect(Math.min(W - 2, X(now)) - 1, 0, 2, H); }
   }
 
+  // ---------- co-coach voice (talk.js): banner + spoken words ----------
+  var talk = null, voiceOn = store("ll-voice") !== "off";
+  function newTalk() { talk = window.CoTalk ? window.CoTalk.create({ name: me.name }) : null; game.ended = false; }
+  function speak(text) {
+    if (!voiceOn || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
+    try {
+      var u = new SpeechSynthesisUtterance(text); u.lang = "en-US"; u.rate = 1.05;
+      var v = speechSynthesis.getVoices().filter(function (x) { return /^en-US/i.test(x.lang); })[0]; if (v) u.voice = v;
+      speechSynthesis.cancel(); speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+  function unlockVoice() { try { if (window.speechSynthesis && window.SpeechSynthesisUtterance) { var u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } } catch (e) {} }
+  function setMult(d, why) { myMult = Math.max(70, Math.min(130, myMult + d)); lastErgTarget = null; if (why) toast(why, "coach"); }
+  function deliver(m) {
+    if (!m) return;
+    if (m.action === "down" || m.action === "downSession") setMult(-5);
+    if (m.action === "up") setMult(5);
+    if (m.action === "offerDown") toast(m.text + " Tap here to accept.", "coach", function () { setMult(-5, "Done: 5% off. Nice and smooth."); speak("Done. 5% off."); });
+    else toast(m.text, "coach");
+    speak(m.text);
+  }
+  function talkSample(c) {
+    var w = stale(live.wAt) ? null : live.w, a = w == null ? null : wAvg(), hr = stale(live.bpmAt) ? null : live.bpm;
+    var lv = c.step ? EF.level(c.step.pct) : null, rest = session.steps.slice(c.i + 1), mult = session.mult / 100 * myMult / 100;
+    var toWork = null, t0 = c.remaining;
+    if (c.step && !(wp(c.step) >= 75)) { for (var k = 0; k < rest.length; k++) { if (wp(rest[k]) >= 75) { toWork = t0; break; } t0 += rest[k].dur; } }
+    return { t: Math.round(c.elapsed), total: totalOf(session.steps), running: session.running, i: c.i, step: c.step, next: c.next, into: c.into, remaining: c.remaining,
+      mode: me.mode, w: w, avg: a, ratio: a == null || !c.target ? null : a / c.target, tol: c.step ? tolFor(c.step) : 0.05, target: c.target,
+      nextTgt: c.next ? wTxt(c.next, me.ftp, mult) : null, cad: stale(live.cadAt) ? null : live.cad, hr: hr, maxhr: me.maxhr, beginner: me.mode === "feel",
+      level: lv, nextLevel: c.next ? EF.level(c.next.pct) : null, band: lv ? EF.hrRange(lv, me.maxhr) : null, live: !SOLO, toWork: toWork,
+      lastWorkDone: game.lastIdx >= 0 && !rest.some(function (x) { return wp(x) >= 75; }) && !(c.step && wp(c.step) >= 75) };
+  }
+  function talkEnd() {
+    if (!talk || game.ended) return;
+    game.ended = true;
+    var mins = Math.round(game.ws.length / 60), week = 0;
+    try {
+      var h = JSON.parse(store("ll-hist") || "[]"), today = new Date().toISOString().slice(0, 10);
+      if (mins >= 1) h.push({ d: today, m: mins });
+      var since = Date.now() - 7 * 864e5; h = h.filter(function (x) { return Date.parse(x.d) >= since - 864e5; }).slice(-60);
+      store("ll-hist", JSON.stringify(h));
+      week = h.filter(function (x) { return Date.parse(x.d) >= since; }).reduce(function (t, x) { return t + x.m; }, 0);
+    } catch (e) {}
+    var text = talk.end(week);
+    setTimeout(function () { toast(text, "coach"); speak(text); }, 1500);
+  }
+
   // ---------- feel check: no sensor needed, the rider says how it feels ----------
   function setFeelCheck(v) {
     me.fc = v;
     [].forEach.call(document.querySelectorAll("#r-check [data-fc]"), function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-fc") === v)); });
   }
   function feelCheck(v) {
-    var c = current(), lv = c && c.step ? EF.level(c.step.pct) : null;
+    var c = current();
     setFeelCheck(v);
-    var tip = v === "easy" ? "Pick it up a little" + (lv ? ": aim for " + lv.talk.toLowerCase() : "") + "."
-      : v === "hard" ? "Ease off: an easier gear or slower legs. Finishing comfortably is a win." : "Perfect, hold that.";
-    toast(tip, "coach");
+    if (!c || !c.step || c.done) return;
+    if (!talk) newTalk();
+    deliver(talk.feel(v, talkSample(c)));
   }
   function initFeelCheck() {
     $("r-check").onclick = function (ev) { var b = ev.target.closest("[data-fc]"); if (b) feelCheck(b.getAttribute("data-fc")); };
@@ -1253,7 +1303,8 @@
     session.plan = k; session.ref = PLANS[k].ref || 0; session.steps = steps(k, session.ref); session.mult = 100;
     session.elapsed = 0; session.startLocal = Date.now(); session.running = true;
     game.pts = 0; game.streak = 0; game.best = 0; game.lastIdx = -1; game.stepLog = []; game.ws = []; game.trace = [];
-    solo.log = []; solo.rpe = {}; solo.cool = {}; solo.lastCue = Date.now(); solo.debriefed = false; lastErgTarget = null;
+    solo.log = []; solo.rpe = {}; solo.cool = {}; solo.lastCue = Date.now(); solo.debriefed = false; lastErgTarget = null; myMult = 100;
+    newTalk(); unlockVoice();
     $("set-sheet").hidden = true; $("debrief-sheet").hidden = true; wakeLock();
   }
   function soloPause() {
@@ -1276,6 +1327,7 @@
   function soloFinish() {
     session.elapsed = totalOf(session.steps); session.running = false;
     if (power && (power.control || power.fec)) { power.ergOff(); lastErgTarget = null; }
+    talkEnd();
     soloDebrief();
   }
   function soloDebrief() {
@@ -1284,16 +1336,10 @@
     else $("debrief-text").textContent = window.CoCoach.debrief(soloRider(), session.steps, "Livelap co-coach").text;
     $("debrief-sheet").hidden = false;
   }
-  function soloTick() { // once per second: end of the workout, co-coach tips every 5 s (90 s cooldown per kind of tip)
+  function soloTick() { // once per second: end of the workout (the co-coach voice runs in riderSecond)
     if (!session.steps) return;
     var c = current(), now = Date.now();
     if (session.running && c && c.done) { soloFinish(); return; }
-    if (!session.running || !c || c.done || !window.CoCoach || now - solo.lastCue < 5000) return;
-    solo.lastCue = now;
-    var cs = window.CoCoach.cues([soloRider()], { steps: session.steps, cur: c, running: true }).filter(function (x) { return x.msg && !(solo.cool[x.type] > now); });
-    if (!cs.length) return;
-    solo.cool[cs[0].type] = now + 90000;
-    toast("Co-coach: " + cs[0].msg, "coach");
   }
   function initSolo() {
     document.body.classList.add("solo");
@@ -1348,6 +1394,8 @@
         b.onclick = function () { var k = b.getAttribute("data-react"); send("react", { kind: k, from: me.name }); floatReact(k, "You"); };
       });
       $("cel").onclick = function () { $("cel").hidden = true; };
+      $("voice").checked = voiceOn; $("voice").onchange = function () { voiceOn = $("voice").checked; store("ll-voice", voiceOn ? "on" : "off"); if (!voiceOn && window.speechSynthesis) speechSynthesis.cancel(); else unlockVoice(); };
+      unlockVoice();
       $("cel-rpe").innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(function (v) { return '<button data-rpe="' + v + '" aria-label="Effort ' + v + ' out of 10">' + v + "</button>"; }).join("");
       $("cel-rpe").onclick = function (ev) {
         var b = ev.target.closest("button[data-rpe]"); if (!b || game.rpeFor == null) return;

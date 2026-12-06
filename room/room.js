@@ -144,8 +144,15 @@
   var session = { plan: null, steps: null, elapsed: 0, running: false, mult: 100, recvAt: 0, coachAt: 0, startLocal: 0 };
   var myMult = 100, ergOn = true, lastErgTarget = null;
   var live = { w: null, wAt: 0, cad: null, cadAt: 0, bpm: null, bpmAt: 0, balance: null, ws: [] };
-  function pushW(w) { var t = Date.now(); live.w = w; live.wAt = t; live.ws.push({ t: t, w: w }); while (live.ws.length && t - live.ws[0].t > 3000) live.ws.shift(); }
-  function w3() { var t = Date.now(), xs = live.ws.filter(function (x) { return t - x.t <= 3000; }); return xs.length ? avg(xs.map(function (x) { return x.w; })) : null; }
+  function pushW(w) { var t = Date.now(); live.w = w; live.wAt = t; live.ws.push({ t: t, w: w }); while (live.ws.length && t - live.ws[0].t > AVG_S * 1000) live.ws.shift(); }
+  // Displayed and judged watts: 10 s average, restarted at each new interval so a change of target shows quickly.
+  var AVG_S = 10;
+  function wAvg() {
+    var t = Date.now(), from = Math.max(t - AVG_S * 1000, game.stepAt || 0);
+    var xs = live.ws.filter(function (x) { return x.t >= from; });
+    if (!xs.length) xs = live.ws.slice(-1);
+    return xs.length ? avg(xs.map(function (x) { return x.w; })) : null;
+  }
   var game = { pts: 0, streak: 0, best: 0, lastIdx: -1, stepLog: [], ws: [], trace: [] };
   var transport = null;
 
@@ -162,7 +169,7 @@
   }
   function targetFor(r, step) { return step ? step.pct / 100 * r.ftp * session.mult / 100 * (r.mult || 100) / 100 : null; }
   // ---------- scoring, shared by the rider and the coach screens ----------
-  // ratio = 3 s average power / personal target; into = seconds since the interval started.
+  // ratio = 10 s average power (restarted each interval) / personal target; into = seconds since the interval started.
   var GRACE_S = 5; // the trainer needs a few seconds to change resistance
   function tolerance(stepPct) { return stepPct >= 106 ? 0.10 : 0.05; } // ±5% up to threshold, ±10% for VO2max and above
   function judge(ratio, stepPct, into, noData) {
@@ -196,7 +203,7 @@
         if (!p || !p.id || p.id === me.id) return;
         var r = riders[p.id] || (riders[p.id] = { hist: [], log: [] });
         r.name = String(p.name || "Rider").slice(0, 20); r.ftp = +p.ftp || 200; r.maxhr = +p.maxhr || 0; r.mult = +p.mult || 100;
-        r.w = typeof p.w === "number" ? p.w : null; r.hr = typeof p.hr === "number" ? p.hr : null; r.cad = typeof p.cad === "number" ? p.cad : null;
+        r.w = typeof p.w === "number" ? p.w : null; r.wa = typeof p.wa === "number" ? p.wa : r.w; r.hr = typeof p.hr === "number" ? p.hr : null; r.cad = typeof p.cad === "number" ? p.cad : null;
         r.fc = p.fc === "easy" || p.fc === "ok" || p.fc === "hard" ? p.fc : null;
         r.pts = +p.pts || 0; r.streak = +p.streak || 0; r.cam = !!p.cam; r.at = Date.now(); r.mode = p.mode === "feel" ? "feel" : "power";
         if (r.w != null) { r.hist.push(r.w); if (r.hist.length > 90) r.hist.shift(); }
@@ -535,7 +542,7 @@
     var st = rtc.pc ? rtc.pc.connectionState : "new";
     var connected = st === "connected";
     $("vid-off").hidden = rtc.joined && connected && rtc.coachCam;
-    $("vid-off").textContent = !RTC_OK ? "Video isn't supported in this browser" : !rtc.live ? "The coach's camera is off" : !rtc.joined ? "Tap Watch to see the coach" : !connected ? "Connecting to the coach…" : "The coach turned the camera off";
+    $("vid-off").textContent = !RTC_OK ? "Video isn't supported in this browser" : !rtc.live ? "The coach's camera is off" : !rtc.joined ? "Tap Watch to see the coach" : st === "failed" ? "Video blocked by this network. Live data still works." : !connected ? "Connecting to the coach…" : "The coach turned the camera off";
     setToggle($("v-watch"), rtc.joined, I.eye, I.eye, "Watching", "Watch");
     setToggle($("v-sound"), rtc.sound, I.sound, I.soundOff, "Sound on", "Sound off");
     setToggle($("v-cam"), !!rtc.cam, I.cam, I.camOff, "Camera on", "Camera off");
@@ -625,7 +632,7 @@
     var c = current(), coachGone = !SOLO && (!session.coachAt || now - session.coachAt > 6000);
     var ready = !!(c && !coachGone);
     $("wait").hidden = ready; $("ride").hidden = !ready;
-    $("r-w").textContent = w == null ? "--" : w;
+    $("r-w").textContent = w == null ? "--" : Math.round(wAvg());
     $("r-cad").textContent = cad == null ? "--" : cad;
     $("r-hr").textContent = bpm == null ? "--" : bpm;
     $("r-hr").parentNode.style.display = me.mode === "feel" && bpm == null ? "none" : "";
@@ -673,7 +680,7 @@
       $("r-iprog").style.width = Math.min(100, c.into / c.step.dur * 100) + "%";
       $("r-target").textContent = wTxt(c.step, me.ftp, session.mult / 100 * myMult / 100);
       $("r-next").textContent = c.next ? "Next · " + c.next.name + " · " + clock(c.next.dur) + " · " + wTxt(c.next, me.ftp, session.mult / 100 * myMult / 100) + " W" + (c.next.cad ? " · " + cadTxt(c.next) : "") : "Last interval, give it all";
-      var a3 = w == null ? null : w3();
+      var a3 = w == null ? null : wAvg();
       var ratio = a3 == null ? null : a3 / c.target;
       var st = judge(ratio, wp(c.step), c.into, w == null);
       var label = { on: "On target", under: "Push +" + Math.max(1, Math.round(c.target - a3)) + " W", over: "Ease off −" + Math.max(1, Math.round(a3 - c.target)) + " W", easy: "Easy, recover", settle: "Settle in · " + wTxt(c.step, me.ftp, session.mult / 100 * myMult / 100) + " W", none: "No power data" }[st];
@@ -698,7 +705,7 @@
       $("o-count").textContent = clock(c.remaining);
       $("o-state").hidden = false; $("o-state").textContent = $("r-state").textContent; $("o-state").className = $("r-state").className;
     }
-    $("o-w").textContent = w == null ? "--" : Math.round(w3() || w);
+    $("o-w").textContent = w == null ? "--" : Math.round(wAvg() || w);
     $("o-target").textContent = c.step ? wTxt(c.step, me.ftp, session.mult / 100 * myMult / 100) : "--";
     renderProfile($("r-profile"), c, game.trace);
     renderBoard(w, c);
@@ -728,10 +735,10 @@
   function renderBoard(w, c) {
     var now = Date.now();
     var rows = Object.keys(riders).filter(function (id) { return now - riders[id].at < 15000; }).map(function (id) {
-      var r = riders[id], t = targetFor(r, c.step), a = avg(r.hist.slice(-3));
+      var r = riders[id], t = targetFor(r, c.step), a = r.wa != null ? r.wa : avg(r.hist.slice(-3));
       return { id: id, tile: id, name: r.name, feel: r.mode === "feel", pct: r.mode !== "feel" && a != null && t ? a / t : null, pts: r.pts || 0, streak: r.streak || 0 };
     });
-    var mine = w == null ? null : w3();
+    var mine = w == null ? null : wAvg();
     rows.push({ id: me.id, tile: "me", name: me.name || "You", you: true, feel: me.mode === "feel", pct: me.mode !== "feel" && mine != null && c.target ? mine / c.target : null, pts: game.pts, streak: game.streak });
     rows.sort(function (a, b) { return b.pts - a.pts; });
     var keep = {};
@@ -757,9 +764,9 @@
     var w = stale(live.wAt) ? null : live.w;
     if (c.done) { celebrate(); return; }
     if (game.lastIdx !== -1 && c.i !== game.lastIdx) celebrate();
-    if (c.i !== game.lastIdx) { game.lastIdx = c.i; game.stepLog = []; game.stepPct = wp(c.step); game.stepLv = c.step.pct; game.stepName = c.step.name; setFeelCheck(null); vibrate(120); beep(880, 0.2); }
+    if (c.i !== game.lastIdx) { game.lastIdx = c.i; game.stepAt = Date.now(); game.stepLog = []; game.stepPct = wp(c.step); game.stepLv = c.step.pct; game.stepName = c.step.name; setFeelCheck(null); vibrate(120); beep(880, 0.2); }
     if (c.remaining <= 3.5 && c.remaining > 0.5) beep(660, 0.08);
-    var a3 = w == null ? null : w3();
+    var a3 = w == null ? null : wAvg();
     var ratio = a3 == null ? null : a3 / c.target;
     var hrNow = stale(live.bpmAt) ? null : live.bpm;
     var st = me.mode === "feel" ? EF.state(c.step, c.into, hrNow, me.maxhr) : judge(ratio, wp(c.step), c.into, w == null);
@@ -893,7 +900,7 @@
     var counts = { on: 0, under: 0, over: 0, none: 0, easy: 0, settle: 0, feel: 0, build: 0, high: 0 }, comps = [], hot = [];
     ids.forEach(function (id) {
       var r = riders[id], card = ensureCard(id), isStale = now - (r.at || 0) > 5000;
-      var t = c && c.step ? targetFor(r, c.step) : null, a = avg((r.hist || []).slice(-3));
+      var t = c && c.step ? targetFor(r, c.step) : null, a = r.wa != null ? r.wa : avg((r.hist || []).slice(-3));
       var ratio = a != null && t ? a / t : null;
       var feel = r.mode === "feel";
       var st = feel ? (isStale ? "none" : c && c.step ? EF.state(c.step, c.into, r.hr, r.maxhr) : "easy")
@@ -913,7 +920,7 @@
       card.querySelector(".chip").textContent = r.talking ? "Talking" : hrHigh ? "HR high" : feel && r.fc ? { easy: "Says: too easy", ok: "Says: just right", hard: "Says: too hard" }[r.fc] : { on: feel ? "In HR range" : "On target", under: "Under", over: "Over", none: "No data", easy: "Easy", settle: "Settling in", feel: "By feel", build: "Below HR range", high: "Above HR range" }[st];
       var flv = c && c.step ? EF.level(c.step.pct) : null, frg = flv ? EF.hrRange(flv, r.maxhr) : null;
       card.querySelector(".pct").textContent = feel ? (flv ? "L" + flv.n : "--") : ratio == null ? "--" : Math.round(ratio * 100) + "%";
-      card.querySelector(".wt").textContent = feel ? (r.hr ? r.hr : "--") + (frg ? " / " + frg[0] + "-" + frg[1] : "") + " bpm" : (r.w == null ? "--" : r.w) + (t ? " / " + Math.round(t) : "") + " W";
+      card.querySelector(".wt").textContent = feel ? (r.hr ? r.hr : "--") + (frg ? " / " + frg[0] + "-" + frg[1] : "") + " bpm" : (r.wa == null ? "--" : r.wa) + (t ? " / " + Math.round(t) : "") + " W";
       var hz = hrZone(r.hr, r.maxhr);
       card.querySelector(".k-hr").textContent = r.hr ? r.hr + (hz ? " · Z" + hz : "") : "--";
       card.querySelector(".k-cad").textContent = r.cad == null ? "--" : r.cad + " rpm";
@@ -1327,7 +1334,7 @@
         riderSecond();
         if (SOLO) { soloTick(); return; }
         send("m", { id: me.id, name: me.name, ftp: me.ftp, maxhr: me.maxhr, mult: myMult, mode: me.mode, fc: me.fc || null, pts: Math.round(game.pts), streak: game.streak, cam: !!rtc.cam,
-          w: stale(live.wAt) ? null : live.w, hr: stale(live.bpmAt) ? null : live.bpm, cad: stale(live.cadAt) ? null : live.cad });
+          w: stale(live.wAt) ? null : live.w, wa: stale(live.wAt) ? null : Math.round(wAvg()), hr: stale(live.bpmAt) ? null : live.bpm, cad: stale(live.cadAt) ? null : live.cad });
       }, 1000);
       setInterval(renderRider, 250);
     }

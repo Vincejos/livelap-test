@@ -137,7 +137,7 @@
     document.body.classList.toggle("feel", me.mode === "feel");
     ["j-feel", "d-feel"].forEach(function (id) { if ($(id)) $(id).setAttribute("aria-pressed", String(me.mode === "feel")); });
     ["j-power", "d-power"].forEach(function (id) { if ($(id)) $(id).setAttribute("aria-pressed", String(me.mode === "power")); });
-    if (me.mode === "feel" && typeof power !== "undefined" && power && power.control) { power.ergOff(); lastErgTarget = null; }
+    if (me.mode === "feel" && typeof power !== "undefined" && power && (power.control || power.fec)) { power.ergOff(); lastErgTarget = null; }
   }
   var room = (qs.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
   var riders = {}; // id -> {name, ftp, maxhr, mult, w, hr, cad, pts, streak, at, hist:[], log:[]}
@@ -341,7 +341,19 @@
     el.className = "sensor " + state;
     var ok = [$("s-pw"), $("s-hr")].filter(function (x) { return x.classList.contains("connected"); }).length;
     $("gear-dot").className = "sdot" + (ok === 2 ? " ok" : ok === 1 ? " part" : "");
-    if (kind === "power") $("erg-row").hidden = !(state === "connected" && info && info.erg);
+    if (kind === "power") {
+      $("erg-row").hidden = !(state === "connected" && info && info.erg);
+      ergInfo = state === "connected" ? info || {} : null;
+      if (state === "connected" && info) el.querySelector(".st").textContent += info.erg ? " · ERG ready (" + info.ergKind + ")" : " · no ERG";
+    }
+  }
+  var ergInfo = null;
+  function ergText() {
+    if (!ergInfo) return "";
+    if (!ergInfo.erg) return "No ERG: " + (ergInfo.ergWhy || "this trainer can't be controlled");
+    if (!ergOn) return "ERG off · turn it on in Sensors";
+    if (!session.running) return "ERG ready";
+    return lastErgTarget ? "ERG on · trainer set to " + lastErgTarget + " W" : "ERG on";
   }
   function initSensors() {
     var B = window.LivelapBLE;
@@ -687,8 +699,9 @@
       if (!session.running) label = SOLO ? "Paused" : "Paused by the coach";
       $("r-state").textContent = label; $("r-state").className = "state " + st;
       ring(ratio == null ? 0 : ratio, st);
-      if (me.mode !== "feel" && ergOn && power && power.control && c.target && c.target !== lastErgTarget && session.running) { lastErgTarget = c.target; power.setErg(c.target); }
+      if (me.mode !== "feel" && ergOn && power && (power.control || power.fec) && c.target && c.target !== lastErgTarget && session.running) { lastErgTarget = c.target; power.setErg(c.target); }
     }
+    $("r-erg").textContent = me.mode === "feel" ? "" : ergText();
     $("r-coach").textContent = SOLO ? "Solo ride · tips from the Livelap co-coach" : "with " + (session.coachName || "Coach");
     if (SOLO) {
       $("s-pause").textContent = c.done ? "My debrief" : session.running ? "Pause" : "Resume";
@@ -1233,7 +1246,7 @@
     if (!session.steps) return;
     var c = current();
     if (c && c.done) { soloDebrief(); return; }
-    if (session.running) { session.elapsed = elapsedNow(); session.running = false; if (power && power.control) { power.ergOff(); lastErgTarget = null; } }
+    if (session.running) { session.elapsed = elapsedNow(); session.running = false; if (power && (power.control || power.fec)) { power.ergOff(); lastErgTarget = null; } }
     else { session.startLocal = Date.now(); session.running = true; lastErgTarget = null; }
   }
   function soloSkip() {
@@ -1242,13 +1255,13 @@
   }
   function soloEnd() {
     var c = current();
-    if (c && c.done) { session.plan = null; session.steps = null; session.running = false; $("debrief-sheet").hidden = true; if (power && power.control) power.ergOff(); return; }
+    if (c && c.done) { session.plan = null; session.steps = null; session.running = false; $("debrief-sheet").hidden = true; if (power && (power.control || power.fec)) power.ergOff(); return; }
     if (!confirm("End the workout now?")) return;
     soloFinish();
   }
   function soloFinish() {
     session.elapsed = totalOf(session.steps); session.running = false;
-    if (power && power.control) { power.ergOff(); lastErgTarget = null; }
+    if (power && (power.control || power.fec)) { power.ergOff(); lastErgTarget = null; }
     soloDebrief();
   }
   function soloDebrief() {

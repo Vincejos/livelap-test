@@ -72,6 +72,17 @@
 
   function U(n) { return "0000" + n.toString(16) + "-0000-1000-8000-00805f9b34fb"; }
   var HR = 0x180d, CP = 0x1818, FTMS = 0x1826;
+  // Tacx trainers also take ANT+ FE-C messages over Bluetooth (works on Tacx models without FTMS control).
+  var FEC = "6e40fec1-b5a3-f393-e0a9-e50e24dcca9e", FEC_TX = "6e40fec3-b5a3-f393-e0a9-e50e24dcca9e";
+  // FE-C acknowledged message: sync, length 9, id 0x4F, channel 5, 8-byte page, XOR checksum
+  function fecMessage(page) {
+    var m = [0xa4, 0x09, 0x4f, 0x05].concat(page), x = 0;
+    for (var i = 0; i < m.length; i++) x ^= m[i];
+    return new Uint8Array(m.concat([x]));
+  }
+  // page 49: target power in 0.25 W units; page 48: basic resistance in 0.5 % units (0 = free riding)
+  function fecTargetPower(w) { var q = Math.max(0, Math.min(4000, Math.round(w))) * 4; return fecMessage([0x31, 0xff, 0xff, 0xff, 0xff, 0xff, q & 255, (q >> 8) & 255]); }
+  function fecFree() { return fecMessage([0x30, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00]); }
   function svcOf(server, n) { return server.getPrimaryService(n).catch(function () { return server.getPrimaryService(U(n)); }); }
   function charOf(svc, n) { return svc.getCharacteristic(n).catch(function () { return svc.getCharacteristic(U(n)); }); }
   function bytes(ev) { var v = ev.target.value; return new Uint8Array(v.buffer, v.byteOffset || 0, v.byteLength); }
@@ -82,7 +93,7 @@
   // kind: "power" or "hr". cb: { state(s, info), data({w, cad, bpm, balance}), log(text) }
   function Link(kind, cb) {
     this.kind = kind; this.cb = cb; this.device = null; this.closed = true; this.attempt = 0; this.timer = null;
-    this.cadence = new CrankCadence(); this.control = null; this.ergWatts = null; this.lastFtmsAt = 0;
+    this.cadence = new CrankCadence(); this.control = null; this.fec = null; this.ergWhy = ""; this.ergWatts = null; this.lastFtmsAt = 0;
   }
   Link.prototype.pick = function () {
     var self = this;
@@ -91,7 +102,7 @@
     // so power uses the all-devices list with full ids. Heart rate works with a short-id filter.
     var opts = this.kind === "hr"
       ? { filters: [{ services: [HR] }] }
-      : { acceptAllDevices: true, optionalServices: [U(CP), U(FTMS)] };
+      : { acceptAllDevices: true, optionalServices: [U(CP), U(FTMS), FEC] };
     return global.navigator.bluetooth.requestDevice(opts).then(function (d) {
       self.device = d; self.closed = false; self.attempt = 0;
       d.addEventListener("gattserverdisconnected", function () { self.dropped(); });
@@ -106,7 +117,9 @@
       return self.kind === "hr" ? self.subHr(server) : self.subPower(server);
     }).then(function () {
       self.attempt = 0;
-      self.cb.state("connected", { name: self.device.name, erg: !!self.control });
+      var erg = self.control ? "FTMS" : self.fec ? "Tacx FE-C" : "";
+      self.cb.state("connected", { name: self.device.name, erg: !!erg, ergKind: erg, ergWhy: self.ergWhy });
+      if (self.kind === "power" && !erg) self.cb.log("Connected, but this trainer can't be controlled here (ERG off): " + self.ergWhy);
       if (self.kind === "power" && self.ergWatts !== null) self.setErg(self.ergWatts);
     }).catch(function (e) { self.cb.log("Connection error: " + msg(e)); self.dropped(); });
   };
@@ -126,8 +139,10 @@
         return c.startNotifications();
       }).catch(function (e) { self.cb.log("Could not subscribe (" + msg(e) + ")"); });
     }
-    return Promise.all([get(FTMS), get(CP)]).then(function (found) {
-      var jobs = [];
+    function getFec() { return server.getPrimaryService(FEC).then(function (s) { return s; }, function () { return null; }); }
+    self.control = null; self.fec = null; self.ergWhy = "";
+    return Promise.all([get(FTMS), get(CP), getFec()]).then(function (found) {
+      var jobs = [], why = [];
       if (!found[0] && !found[1]) throw new Error("this device has no power data");
       if (found[0]) {
         jobs.push(sub(found[0], 0x2ad2, function (b) {
@@ -141,7 +156,10 @@
             if (b[0] === 0x80 && b[2] !== 1) self.cb.log("Trainer refused command 0x" + b[1].toString(16) + " (code " + b[2] + ")");
           });
           return cp.startNotifications();
-        }).catch(function () { self.control = null; }));
+        }).catch(function (e) { self.control = null; why.push("FTMS control refused (" + msg(e) + "). Close Zwift or any other app using the trainer"); }));
+      } else why.push("no FTMS service");
+      if (found[2]) {
+        jobs.push(charOf(found[2], FEC_TX).then(function (c) { self.fec = c; }, function (e) { why.push("FE-C channel refused (" + msg(e) + ")"); }));
       }
       if (found[1]) {
         jobs.push(sub(found[1], 0x2a63, function (b) {
@@ -151,8 +169,13 @@
           self.cb.data(out);
         }));
       }
-      return Promise.all(jobs);
+      return Promise.all(jobs).then(function () { if (self.control) self.fec = null; self.ergWhy = why.join("; ") || "not supported"; });
     });
+  };
+  Link.prototype.writeFec = function (b) {
+    var c = this.fec;
+    if (!c) return Promise.reject(new Error("no trainer control"));
+    return c.writeValueWithoutResponse ? c.writeValueWithoutResponse(b).catch(function () { return c.writeValue(b); }) : c.writeValue(b);
   };
   Link.prototype.write = function (b) {
     var c = this.control;
@@ -162,6 +185,7 @@
   Link.prototype.setErg = function (w) {
     var self = this;
     this.ergWatts = Math.max(50, Math.min(1000, Math.round(w)));
+    if (!this.control && this.fec) return this.writeFec(fecTargetPower(this.ergWatts)).then(function () { return true; }, function (e) { self.cb.log("ERG failed: " + msg(e)); return false; });
     if (!this.control) return Promise.resolve(false);
     return this.write(new Uint8Array([0x00]))
       .then(function () { return self.write(new Uint8Array([0x07])); })
@@ -170,13 +194,14 @@
   };
   Link.prototype.ergOff = function () {
     this.ergWatts = null;
-    if (!this.control) return Promise.resolve();
     var self = this;
+    if (!this.control && this.fec) return this.writeFec(fecFree()).catch(function (e) { self.cb.log("ERG stop failed: " + msg(e)); });
+    if (!this.control) return Promise.resolve();
     return this.write(new Uint8Array([0x01])).catch(function (e) { self.cb.log("ERG stop failed: " + msg(e)); });
   };
   Link.prototype.dropped = function () {
     var self = this;
-    this.control = null;
+    this.control = null; this.fec = null;
     if (this.closed || this.timer) return;
     var delay = reconnectDelay(this.attempt++);
     this.cb.state("reconnecting", {});
@@ -186,9 +211,9 @@
     this.closed = true;
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     if (this.device && this.device.gatt.connected) this.device.gatt.disconnect();
-    this.control = null;
+    this.control = null; this.fec = null;
     this.cb.state("disconnected", {});
   };
 
-  global.LivelapBLE = { parse: parse, setTargetPower: setTargetPower, CrankCadence: CrankCadence, reconnectDelay: reconnectDelay, available: available, Link: Link };
+  global.LivelapBLE = { parse: parse, setTargetPower: setTargetPower, fecTargetPower: fecTargetPower, fecFree: fecFree, CrankCadence: CrankCadence, reconnectDelay: reconnectDelay, available: available, Link: Link };
 })(window);

@@ -138,7 +138,7 @@ var B = window.LivelapBLE, pwNow = 0, pwT = 0, hrNow = 0, hrT = 0, hasPw = false
 var power = new B.Link("power", {
   state: function (s, i) {
     hasPw = s === "connected"; ergCap = hasPw && !!(i && i.erg);
-    $("bps").textContent = s === "connected" ? "Connected: " + (i.name || "power") + (i.erg ? " (smart trainer)" : "") : s === "connecting" ? "Connecting…" : s === "reconnecting" ? "Signal lost, reconnecting…" : "No power sensor connected.";
+    $("bps").textContent = s === "connected" ? "Connected: " + (i.name || "power") + (i.erg ? " (smart trainer, ERG via " + i.ergKind + ")" : i.ergWhy ? " · no ERG: " + i.ergWhy : "") : s === "connecting" ? "Connecting…" : s === "reconnecting" ? "Signal lost, reconnecting…" : "No power sensor connected.";
     $("bps").className = "st" + (hasPw ? " ok" : ""); $("ergw").hidden = !ergCap;
     if (hasPw) $("auto").checked = false;
   },

@@ -64,7 +64,7 @@ label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
 .ring .bg{fill:none;stroke:rgba(255,255,255,.1);stroke-width:14}
 .ring .arc{fill:none;stroke:var(--none);stroke-width:14;stroke-linecap:round;stroke-dasharray:552.9;stroke-dashoffset:552.9;transition:stroke-dashoffset .35s ease,stroke .35s}
 .ring .arc.on{stroke:var(--on);filter:drop-shadow(0 0 6px var(--on))}.ring .arc.under{stroke:var(--under)}.ring .arc.over{stroke:var(--over)}.ring .arc.easy{stroke:#3b82f6}.ring .arc.settle{stroke:#8fb3e0}
-.ring .tick{stroke:#f3f6fa;stroke-width:3}
+.ring .tick{stroke:#f3f6fa;stroke-width:3;stroke-linecap:round}.ring .band{fill:none;stroke:rgba(255,255,255,.22);stroke-width:14}
 .ring .mid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
 #r-w{font-size:56px;font-weight:900;line-height:1;letter-spacing:-2px;font-variant-numeric:tabular-nums}
 .ring .mid small{color:var(--mute);font-weight:700}
@@ -302,8 +302,8 @@ body.solo .r-left,body.solo #chat-btn,body.solo .no-solo{display:none!important}
           <div class="small muted" id="r-next"></div>
           <div class="ringwrap">
             <div class="ring" role="img" aria-label="Power against target" id="ring">
-              <svg viewBox="0 0 200 200"><circle class="bg" cx="100" cy="100" r="88"/><circle class="arc" id="ring-arc" cx="100" cy="100" r="88"/>
-                <line class="tick" x1="100" y1="5" x2="100" y2="21" transform="rotate(240 100 100)"/></svg>
+              <svg viewBox="0 0 200 200"><circle class="bg" cx="100" cy="100" r="88"/><circle class="band" id="ring-band" cx="100" cy="100" r="88"/><circle class="arc" id="ring-arc" cx="100" cy="100" r="88"/>
+                <line class="tick" id="tick-lo" x1="100" y1="4" x2="100" y2="22"/><line class="tick" id="tick-hi" x1="100" y1="4" x2="100" y2="22"/></svg>
               <div class="mid"><span id="r-w">--</span><small class="pw-only">W · target <span id="r-target">--</span></small><small class="feel-only">effort out of 10</small></div>
             </div>
             <div class="side">

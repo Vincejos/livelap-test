@@ -5,6 +5,8 @@
   var GRACE_S = 5;
   function avg(a) { return a.length ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : null; }
   function tol(pct) { return pct >= 106 ? 0.10 : 0.05; }
+  // a coach's watt range is the target zone (never narrower than ±2.5 %)
+  function tolS(s) { return s && s.lo != null && s.hi != null && s.pct ? Math.max((s.hi - s.lo) / 2 / s.pct, 0.025) : tol(s.pct); }
   function isWork(step) { return !!step && (step.work != null ? !!step.work : step.pct >= 75); }
   function np(ws) {
     if (ws.length < 30) return null;
@@ -28,7 +30,7 @@
       var idx = [];
       log.forEach(function (x, k) { if (x.i === i && (x.into == null || x.into >= GRACE_S) && x.t) idx.push(k); });
       if (!idx.length) return;
-      var t = tol(s.pct), on = 0, ratios = [];
+      var t = tolS(s), on = 0, ratios = [];
       idx.forEach(function (k) { var r = sm[k] == null ? 0 : sm[k] / log[k].t; ratios.push(r); if (r >= 1 - t && r <= 1 + t) on++; });
       var third = Math.max(1, Math.floor(idx.length * 0.3));
       var hrs = idx.map(function (k) { return log[k].hr; }).filter(Boolean);
@@ -66,7 +68,7 @@
   function cues(riders, ctx) {
     var out = [];
     if (!ctx || !ctx.cur || !ctx.cur.step || !ctx.running) return out;
-    var cur = ctx.cur, step = cur.step, t = tol(step.pct);
+    var cur = ctx.cur, step = cur.step, t = tolS(step);
     riders.forEach(function (r) {
       var n = first(r.name);
       function add(type, text, msg, action) { out.push({ id: r.id, name: r.name, type: type, sev: SEVERITY[type], text: text, msg: msg, action: action }); }

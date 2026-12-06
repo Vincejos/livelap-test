@@ -172,12 +172,17 @@
   // ratio = 10 s average power (restarted each interval) / personal target; into = seconds since the interval started.
   var GRACE_S = 5; // the trainer needs a few seconds to change resistance
   function tolerance(stepPct) { return stepPct >= 106 ? 0.10 : 0.05; } // ±5% up to threshold, ±10% for VO2max and above
-  function judge(ratio, stepPct, into, noData) {
+  // A coach's watt range is the target zone (never narrower than ±2.5 %); plain % steps use the tolerance.
+  function tolFor(step, stepPct) {
+    if (step && step.lo != null && step.hi != null && step.pct) return Math.max((step.hi - step.lo) / 2 / step.pct, 0.025);
+    return tolerance(stepPct != null ? stepPct : step ? wp(step) : 100);
+  }
+  function judge(ratio, stepPct, into, noData, step) {
     if (noData) return "none";
     if (stepPct < 75) return "easy";
     if (into != null && into < GRACE_S) return "settle";
     if (ratio == null) return "none";
-    var tol = tolerance(stepPct);
+    var tol = tolFor(step, stepPct);
     if (ratio < 1 - tol) return "under";
     if (ratio > 1 + tol) return "over";
     return "on";
@@ -190,9 +195,9 @@
     if (st === "under") return { pts: ratio != null && ratio > 0.8 ? 1 : 0, streak: 0 };
     return { pts: 0, streak: 0 };
   }
-  function bandClass(ratio, stepPct) { // colour of a % of target in lists
+  function bandClass(ratio, stepPct, step) { // colour of a % of target in lists
     if (ratio == null || stepPct == null || stepPct < 75) return "";
-    var tol = tolerance(stepPct);
+    var tol = tolFor(step, stepPct);
     return ratio < 1 - tol ? "under" : ratio > 1 + tol ? "over" : "on";
   }
 
@@ -694,11 +699,11 @@
       $("r-next").textContent = c.next ? "Next · " + c.next.name + " · " + clock(c.next.dur) + " · " + wTxt(c.next, me.ftp, session.mult / 100 * myMult / 100) + " W" + (c.next.cad ? " · " + cadTxt(c.next) : "") : "Last interval, give it all";
       var a3 = w == null ? null : wAvg();
       var ratio = a3 == null ? null : a3 / c.target;
-      var st = judge(ratio, wp(c.step), c.into, w == null);
+      var st = judge(ratio, wp(c.step), c.into, w == null, c.step);
       var label = { on: "On target", under: "Push +" + Math.max(1, Math.round(c.target - a3)) + " W", over: "Ease off −" + Math.max(1, Math.round(a3 - c.target)) + " W", easy: "Easy, recover", settle: "Settle in · " + wTxt(c.step, me.ftp, session.mult / 100 * myMult / 100) + " W", none: "No power data" }[st];
       if (!session.running) label = SOLO ? "Paused" : "Paused by the coach";
       $("r-state").textContent = label; $("r-state").className = "state " + st;
-      ring(ratio == null ? 0 : ratio, st);
+      ring(ratio == null ? 0 : ratio, st, wp(c.step) >= 75 ? tolFor(c.step) : null);
       if (me.mode !== "feel" && ergOn && power && (power.control || power.fec) && c.target && c.target !== lastErgTarget && session.running) { lastErgTarget = c.target; power.setErg(c.target); }
     }
     $("r-erg").textContent = me.mode === "feel" ? "" : ergText();
@@ -723,9 +728,18 @@
     renderProfile($("r-profile"), c, game.trace);
     renderBoard(w, c);
   }
-  function ring(ratio, st) {
-    var f = Math.max(0, Math.min(1, ratio / 1.5));
-    var arc = $("ring-arc");
+  // Gauge: full circle = 150 % of target. zone = half-width of the target zone (null: no zone, e.g. recovery).
+  function ringPos(r) { return Math.max(0, Math.min(1, r / 1.5)); }
+  function ring(ratio, st, zone) {
+    var f = ringPos(ratio);
+    var arc = $("ring-arc"), band = $("ring-band");
+    if (zone) {
+      var a = ringPos(1 - zone), b = ringPos(1 + zone);
+      band.style.display = ""; band.style.strokeDasharray = (b - a) * RING + " " + RING; band.style.strokeDashoffset = String(-a * RING);
+      $("tick-lo").setAttribute("transform", "rotate(" + (360 * a + 90) + " 100 100)");
+      $("tick-hi").setAttribute("transform", "rotate(" + (360 * b + 90) + " 100 100)");
+      $("tick-lo").style.display = $("tick-hi").style.display = "";
+    } else { band.style.display = "none"; $("tick-lo").style.display = $("tick-hi").style.display = "none"; }
     arc.style.strokeDashoffset = String(RING * (1 - f));
     arc.setAttribute("class", "arc " + st);
   }
@@ -757,7 +771,7 @@
     var keep = {};
     rows.forEach(function (r, i) {
       var t = tileFor(r.tile); keep[t.id] = 1;
-      var prev = lastRanks[r.id], cls = bandClass(r.pct, c.step ? wp(c.step) : null);
+      var prev = lastRanks[r.id], cls = bandClass(r.pct, c.step ? wp(c.step) : null, c.step);
       t.className = "pt" + (r.you ? " you" : "") + (cls ? " " + cls : "") + (t.classList.contains("cam") ? " cam" : "");
       t.style.order = String(i);
       var ini = t.querySelector(".ini"); ini.textContent = initials(r.name); ini.style.background = ZC[(r.name.charCodeAt(0) || 0) % 6];
@@ -782,7 +796,7 @@
     var a3 = w == null ? null : wAvg();
     var ratio = a3 == null ? null : a3 / c.target;
     var hrNow = stale(live.bpmAt) ? null : live.bpm;
-    var st = me.mode === "feel" ? EF.state(c.step, c.into, hrNow, me.maxhr) : judge(ratio, wp(c.step), c.into, w == null);
+    var st = me.mode === "feel" ? EF.state(c.step, c.into, hrNow, me.maxhr) : judge(ratio, wp(c.step), c.into, w == null, c.step);
     game.ws.push(w || 0);
     game.trace.push({ e: c.elapsed, p: w == null ? null : w / me.ftp * 100, hr: hrNow });
     if (game.trace.length > 7200) game.trace.shift();
@@ -844,7 +858,7 @@
       var s = session.steps[x.i]; if (!s || !x.t) return null;
       var win = r.log.slice(Math.max(0, k - 2), k + 1).filter(function (y) { return y.w != null; });
       var a3 = win.length ? avg(win.map(function (y) { return y.w; })) : null;
-      return judge(a3 == null ? null : a3 / x.t, wp(s), x.into, x.w == null);
+      return judge(a3 == null ? null : a3 / x.t, wp(s), x.into, x.w == null, s);
     }).filter(function (st) { return st === "on" || st === "under" || st === "over" || st === "none"; });
     var work = judged, onT = judged.filter(function (st) { return st === "on"; }).length;
     var zones = [0, 0, 0, 0, 0, 0]; ws.forEach(function (w) { zones[zoneIdx(w / r.ftp * 100)]++; });
@@ -917,7 +931,7 @@
       var ratio = a != null && t ? a / t : null;
       var feel = r.mode === "feel";
       var st = feel ? (isStale ? "none" : c && c.step ? EF.state(c.step, c.into, r.hr, r.maxhr) : "easy")
-        : c && c.step ? judge(ratio, wp(c.step), c.into, isStale || r.w == null) : (isStale ? "none" : "easy");
+        : c && c.step ? judge(ratio, wp(c.step), c.into, isStale || r.w == null, c.step) : (isStale ? "none" : "easy");
       var hrHigh = r.maxhr && r.hr && r.hr >= 0.95 * r.maxhr;
       counts[st]++;
       var s = r.log && r.log.length ? riderStats(r) : null;

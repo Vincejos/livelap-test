@@ -1229,7 +1229,7 @@
   }
 
   // ---------- co-coach voice (talk.js): banner + spoken words ----------
-  var talk = null, voiceOn = store("ll-voice") !== "off";
+  var talk = null, voiceOn = store("ll-voice") === "on"; // banner only by default; voice is opt-in (Sensors)
   function newTalk() { talk = window.CoTalk ? window.CoTalk.create({ name: me.name }) : null; game.ended = false; }
   function speak(text) {
     if (!voiceOn || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return;

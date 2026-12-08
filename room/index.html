@@ -229,6 +229,8 @@ body.solo .r-left,body.solo #chat-btn,body.solo .no-solo{display:none!important}
 #r-check[hidden]{display:none!important}.fcheck{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px}.fcheck .lab{grid-column:1/-1}
 .fcheck button{padding:10px 4px;font-size:14px}.fcheck button[aria-pressed="true"]{border-color:var(--accent,#ea6a12);background:#2a1a10}
 .toast.tap{cursor:pointer;text-decoration:underline dotted}
+.rides{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:6px}.rides li{display:flex;justify-content:space-between;gap:10px;align-items:center;background:var(--card2);border-radius:12px;padding:8px 10px}
+.rides .rbtn{display:flex;gap:6px;flex:0 0 auto}.rides .rbtn button{padding:8px 10px;font-size:13px}
 .testlink{display:inline-block;margin-top:6px;font-size:14px;font-weight:600;color:#fbbf8a}
 </style>
 </head>
@@ -294,7 +296,7 @@ body.solo .r-left,body.solo #chat-btn,body.solo .no-solo{display:none!important}
             <label for="s-plan" style="margin:0">Workout</label><select id="s-plan"></select>
             <div class="small muted" id="s-about"></div>
             <p class="small muted" style="margin:0">No sensor needed: ride by feel. If you have a trainer or a heart-rate strap, connect it with the Sensors button. The co-coach gives you tips during the ride and a debrief at the end.</p>
-            <button class="p" id="s-start">Start the workout</button></div></div>
+            <button class="p" id="s-start">Start the workout</button><button id="s-rides">My rides</button></div></div>
         <div id="ride" hidden>
           <div class="top-line"><span class="lab" id="r-iname">--</span><span class="zone" id="r-zone">--</span></div>
           <div class="cue-line" id="r-cue" hidden></div>
@@ -352,11 +354,15 @@ body.solo .r-left,body.solo #chat-btn,body.solo .no-solo{display:none!important}
     <div class="row" id="erg-row" hidden style="padding-top:8px"><input type="checkbox" id="erg" checked style="width:22px;min-height:22px"><label for="erg" style="margin:0;color:var(--ink)">ERG: my trainer follows the targets</label></div>
     <div class="row" style="padding-top:8px;justify-content:space-between"><span class="small muted">Display</span><div class="seg" style="margin:0;flex:0 0 auto"><button type="button" id="d-feel" aria-pressed="false">Feel</button><button type="button" id="d-power" aria-pressed="true">Watts</button></div></div>
     <div class="row pw-only" style="padding-top:8px;justify-content:space-between"><span class="small muted">My intensity</span><div class="row" style="flex-wrap:nowrap"><button id="m-down" aria-label="Lower my intensity">− 5%</button><b id="r-mult" style="min-width:52px;text-align:center">100%</b><button id="m-up" aria-label="Raise my intensity">+ 5%</button></div></div>
+    <div style="margin-top:14px"><span class="lab">My rides · on this phone only</span><ul class="rides" id="rides"></ul>
+      <p class="small muted" style="margin:4px 0 0">The .tcx file has your watts, heart rate and cadence. Upload it on strava.com (+, Upload activity, File), Garmin Connect or TrainingPeaks. If you also record with a bike computer, upload only one of the two.</p></div>
     <div class="no-solo" style="margin-top:12px"><span class="lab">Invite a friend</span><div class="share" id="share-url"></div><button id="share-btn">Copy link</button></div>
   </div>
   <div class="sheet" id="debrief-sheet" hidden role="dialog" aria-label="Your debrief">
     <div class="row" style="justify-content:space-between"><span class="lab">Your debrief</span><button id="debrief-close">Close</button></div>
     <pre id="debrief-text"></pre>
+    <button class="p" id="debrief-dl" hidden style="width:100%;margin-top:8px">Download for Strava / Garmin (.tcx)</button>
+    <p class="small muted" style="margin:6px 0 0">Saved in My rides (Sensors). To upload: strava.com, then + and Upload activity, then File.</p>
   </div>
   <div id="cel" hidden role="status"><div class="lab" id="cel-title"></div><div id="cel-pct">--</div><div class="small muted" id="cel-sub"></div>
     <div class="small" style="margin-top:12px;font-weight:700">How hard was it?</div>
@@ -442,6 +448,7 @@ body.solo .r-left,body.solo #chat-btn,body.solo .no-solo{display:none!important}
 <script src="effort.js"></script>
 <script src="cocoach.js"></script>
 <script src="talk.js"></script>
+<script src="history.js"></script>
 <script src="room.js"></script>
 </body>
 </html>

@@ -328,7 +328,7 @@
     $("chat-close").onclick = function () { $("chat-sheet").hidden = true; };
     $("debrief-close").onclick = function () { $("debrief-sheet").hidden = true; };
     $("gear").hidden = false;
-    $("gear").onclick = function () { $("set-sheet").hidden = !$("set-sheet").hidden; $("chat-sheet").hidden = true; };
+    $("gear").onclick = function () { renderRides(); $("set-sheet").hidden = !$("set-sheet").hidden; $("chat-sheet").hidden = true; };
     $("set-close").onclick = function () { $("set-sheet").hidden = true; };
     document.addEventListener("keydown", function (e) { if (e.key === "Escape") { $("chat-sheet").hidden = true; $("set-sheet").hidden = true; } });
   }
@@ -815,6 +815,7 @@
     var got = me.mode === "feel" ? { pts: EF.points(st), streak: game.streak + 1 } : pointsFor(st, ratio, game.streak, !!w);
     game.pts += got.pts; game.streak = got.streak;
     if (!talk) newTalk();
+    recordSecond(c);
     deliver(talk.tick(talkSample(c)));
     game.best = Math.max(game.best, game.streak);
   }
@@ -1239,7 +1240,7 @@
 
   // ---------- co-coach voice (talk.js): banner + spoken words ----------
   var talk = null, voiceOn = store("ll-voice") === "on"; // banner only by default; voice is opt-in (Sensors)
-  function newTalk() { talk = window.CoTalk ? window.CoTalk.create({ name: me.name }) : null; game.ended = false; }
+  function newTalk() { talk = window.CoTalk ? window.CoTalk.create({ name: me.name }) : null; game.ended = false; game.rec = null; game.saved = null; if ($("debrief-dl")) $("debrief-dl").hidden = true; }
   function speak(text) {
     if (!voiceOn || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
     try {
@@ -1272,16 +1273,75 @@
   function talkEnd() {
     if (!talk || game.ended) return;
     game.ended = true;
-    var mins = Math.round(game.ws.length / 60), week = 0;
-    try {
-      var h = JSON.parse(store("ll-hist") || "[]"), today = new Date().toISOString().slice(0, 10);
-      if (mins >= 1) h.push({ d: today, m: mins });
-      var since = Date.now() - 7 * 864e5; h = h.filter(function (x) { return Date.parse(x.d) >= since - 864e5; }).slice(-60);
-      store("ll-hist", JSON.stringify(h));
-      week = h.filter(function (x) { return Date.parse(x.d) >= since; }).reduce(function (t, x) { return t + x.m; }, 0);
-    } catch (e) {}
-    var text = talk.end(week);
+    saveRide();
+    var text = talk.end(window.Rides ? window.Rides.weekMinutes(loadRides(), Date.now()) : 0);
     setTimeout(function () { toast(text, "coach"); speak(text); }, 1500);
+  }
+
+  // ---------- ride history (this browser only) and export for Strava / Garmin / TrainingPeaks ----------
+  function loadRides() { try { return JSON.parse(store("ll-rides") || "[]"); } catch (e) { return []; } }
+  function keepRides(list) {
+    var R = window.Rides;
+    try { localStorage.setItem("ll-rides", JSON.stringify(R.prune(list))); return true; } catch (e) {}
+    try { localStorage.setItem("ll-rides", JSON.stringify(R.prune(list, 4))); return true; } catch (e) { return false; }
+  }
+  function recordSecond(c) {
+    if (!c || c.done) return;
+    var now = Date.now(), r = game.rec || (game.rec = { start: now, ts: [], w: [], hr: [], cad: [] });
+    var t = Math.round((now - r.start) / 1000);
+    if (r.ts.length && t <= r.ts[r.ts.length - 1]) return;
+    r.ts.push(t); r.w.push(stale(live.wAt) ? null : live.w); r.hr.push(stale(live.bpmAt) ? null : live.bpm); r.cad.push(stale(live.cadAt) ? null : live.cad);
+  }
+  function saveRide() {
+    var r = game.rec;
+    if (!window.Rides || !r || r.ts.length < 60 || game.saved) return game.saved || null;
+    var ride = { id: me.id + "-" + r.start, start: r.start, name: (PLANS[session.plan] || {}).name || "Ride", mode: me.mode, ftp: me.ftp,
+      ts: r.ts, w: r.w, hr: r.hr, cad: r.cad, pts: Math.round(game.pts) };
+    ride.sum = window.Rides.summary(ride);
+    var list = loadRides(); list.push(ride);
+    if (!keepRides(list)) toast("This ride couldn't be saved: the browser's storage is full.");
+    game.saved = ride; renderRides();
+    if ($("debrief-dl")) $("debrief-dl").hidden = false;
+    return ride;
+  }
+  function downloadRide(ride) {
+    var R = window.Rides, text = R.toTcx(ride), name = R.fileName(ride), type = "application/vnd.garmin.tcx+xml";
+    try {
+      var file = new File([text], name, { type: type });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file], title: name }).catch(function () {}); return; }
+    } catch (e) {}
+    try {
+      var url = URL.createObjectURL(new Blob([text], { type: type })), a = document.createElement("a");
+      a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+    } catch (e) { toast("Download isn't supported in this browser."); }
+  }
+  function renderRides() {
+    var ul = $("rides"); if (!ul || !window.Rides) return;
+    var list = loadRides().slice().reverse();
+    if (!list.length) { ul.innerHTML = '<li class="muted small">Your finished rides appear here (on this phone only).</li>'; return; }
+    ul.innerHTML = list.map(function (r) {
+      var s = r.sum || window.Rides.summary(r), d = new Date(r.start);
+      var when = d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) + " · " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+      var stats = [Math.round(s.secs / 60) + " min", s.np ? "NP " + s.np + " W" : null, s.tss != null ? "TSS " + s.tss : null, s.avgHr ? "HR " + s.avgHr : null, r.pts ? r.pts + " pts" : null].filter(Boolean).join(" · ");
+      return '<li><div><b>' + esc(r.name) + '</b><div class="small muted">' + esc(when) + "</div><div class=\"small\">" + esc(stats) + "</div></div>" +
+        '<div class="rbtn">' + (r.ts ? '<button data-dl="' + esc(r.id) + '">.tcx</button>' : '<span class="small muted">summary only</span>') +
+        '<button data-del="' + esc(r.id) + '" aria-label="Delete this ride">Delete</button></div></li>';
+    }).join("");
+  }
+  function initRides() {
+    $("rides").onclick = function (ev) {
+      var b = ev.target.closest("button"); if (!b) return;
+      var id = b.getAttribute("data-dl") || b.getAttribute("data-del"), list = loadRides(), r = list.filter(function (x) { return x.id === id; })[0];
+      if (!r) return;
+      if (b.hasAttribute("data-dl")) downloadRide(r);
+      else if (confirm("Delete this ride from this phone?")) { keepRides(list.filter(function (x) { return x.id !== id; })); renderRides(); }
+    };
+    $("debrief-dl").onclick = function () { if (game.saved) downloadRide(game.saved); };
+    if ($("s-rides")) $("s-rides").onclick = function () { renderRides(); $("set-sheet").hidden = false; $("rides").scrollIntoView({ block: "start" }); };
+    // leaving mid-ride: keep what was ridden if it's at least 5 minutes
+    window.addEventListener("pagehide", function () { if (game.rec && game.rec.ts.length >= 300 && !game.saved) saveRide(); });
+    renderRides();
   }
 
   // ---------- feel check: no sensor needed, the rider says how it feels ----------
@@ -1394,7 +1454,7 @@
       setInterval(coachBroadcast, 1000);
       setInterval(renderCoach, 500);
     } else {
-      initSensors(); initFeelCheck(); if (!SOLO) initRiderVideo(); initSheets(); selfTile();
+      initSensors(); initFeelCheck(); initRides(); if (!SOLO) initRiderVideo(); initSheets(); selfTile();
       if (!(window.LivelapBLE && window.LivelapBLE.available()) && !SIM) $("set-sheet").hidden = true; else if (!SIM) $("set-sheet").hidden = me.mode === "feel";
       $("m-down").onclick = function () { myMult = Math.max(70, myMult - 5); lastErgTarget = null; };
       $("m-up").onclick = function () { myMult = Math.min(130, myMult + 5); lastErgTarget = null; };

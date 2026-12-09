@@ -30,7 +30,11 @@
     reassure: ["Right where you need to be. Stay calm.", "This is exactly the effort we want. Breathe deep and steady.", "Nice and steady. You've got this."],
     fact: ["{left} left, averaging {avg} W. Right on target.", "On target at {avg} W. {left} to go."],
     meaning: ["This is the pace that builds your engine.", "Steady blocks like this make the next race feel easier.", "Every minute here makes you a stronger rider."],
-    aero: ["Stay low, relax your shoulders.", "Head down, eyes up. Hands light.", "Elbows soft, back flat. Hold the shape."],
+    aeroIn: ["Aero check: elbows under your shoulders, back flat, head low.", "Settle in: hips back on the saddle, shoulders relaxed, eyes a few feet ahead.", "Find your shape: flat back, soft elbows, chin tucked."],
+    aeroHold: ["Shoulders away from your ears. Let the arms just rest.", "Neck relaxed: look up with your eyes, not your whole head.", "Hips still on the saddle. No rocking.", "Breathe low, from the belly. Aero squeezes the chest.", "Knees tracking straight, in line with the top tube.", "Hands light. If you're gripping, you're tense.", "Back long and flat, like a table.", "Stay low, relax your shoulders.", "Elbows soft, back flat. Hold the shape."],
+    aeroLate: ["Tired is when the position slips. Stay low a little longer.", "Hold the shape to the end. That's what counts on race day.", "Neck getting stiff? Drop the chin a touch and relax your jaw.", "Creeping forward on the saddle? Slide back and settle again.", "Arms heavy, shoulders soft. Let the frame hold you."],
+    aeroEasy: ["Easy, but stay low. Practising the position is half the work.", "Recovery in aero: relax everything, keep the shape.", "Easy legs, same position. Get used to living down there."],
+    aeroOut: ["Sitting up: stretch your back and roll your shoulders.", "Out of aero: open your chest and roll your neck gently.", "Sit tall, take a big breath, let the back unwind."],
     force: ["Core tight, hips still.", "Don't pull on the bars. Relax your arms.", "Push through the whole stroke, smooth and round.", "Stay seated. Let the legs do the work."],
     sitUp: ["Sitting up: open your chest, breathe big.", "Tall and relaxed. Let the legs work."],
     feelMid: ["Aim for: {talk}. That's the right effort.", "Check your breathing: {talk}.", "Steady effort: {talk}, no more."],
@@ -68,7 +72,7 @@
   function create(opts) {
     opts = opts || {};
     var rnd = opts.random || Math.random;
-    var S = { blk: null, last: null, workDone: 0, lastAt: -999, used: [], cool: {}, hardRun: 0, sessionDown: false, blocks: [], flags: {}, set: { on: 0, judged: 0 }, lastEasyChat: -999 };
+    var S = { blk: null, last: null, workDone: 0, lastAt: -999, used: [], cool: {}, hardRun: 0, sessionDown: false, blocks: [], flags: {}, set: { on: 0, judged: 0 }, lastEasyChat: -999, pos: { kind: null, since: 0, said: {} } };
 
     function pick(key, v, withName) {
       var list = P[key], fresh = list.filter(function (t) { return S.used.indexOf(t) < 0; }), t;
@@ -114,6 +118,10 @@
       var hrHigh = x.hr && x.maxhr && x.hr >= 0.95 * x.maxhr;
       S.hrHighRun = hrHigh ? (S.hrHighRun || 0) + 1 : 0;
       var lv = x.level || null;
+      // riding position, followed across blocks: a 10-min aero set made of 1-min blocks is still one aero spell
+      var pos = /aero/i.test(st.cue || "") ? "aero" : /sit up/i.test(st.cue || "") ? "up" : null;
+      if (pos !== S.pos.kind) S.pos = { kind: pos, since: S.t, prev: S.pos.kind, prevLen: S.t - S.pos.since, said: {} };
+      var posT = S.t - S.pos.since, nearNext = x.next && x.remaining <= 18;
 
       // 1. safety
       if (b.zero >= 10 && !b.kinds.stop) return say(pick("stop"), "stop", true);
@@ -153,14 +161,24 @@
       if (b.cadRun >= 60 && !b.kinds.cad && cooled("cad", 240) && gap(15)) {
         return say(pick(x.cad < st.cad[0] ? "cadLow" : "cadHigh", { cad: x.cad, cadT: st.cad[0] + "–" + st.cad[1] }), "cad", false);
       }
-      // 6. chatter, within the per-block budget and never too often
+      // 6. position coaching: set-up as the rider gets low, then a tip every few minutes, a stretch when sitting up
+      if (!nearNext && S.pos.kind === "aero") {
+        if (!S.pos.said.in && posT >= 15 && posT <= 60 && gap(10)) { S.pos.said.in = 1; S.cool.pos = S.t + 150; return say(pick("aeroIn"), "pos", false); }
+        if (S.pos.said.in && gap(30) && cooled("pos", 150)) {
+          var tired = posT >= 360 || (power && work && x.ratio != null && x.ratio < 1 - x.tol) || (x.hr && x.maxhr && x.hr >= 0.88 * x.maxhr);
+          return say(pick(!work ? "aeroEasy" : tired ? "aeroLate" : "aeroHold"), "pos", false);
+        }
+      }
+      if (!nearNext && S.pos.kind !== "aero" && S.pos.prev === "aero" && S.pos.prevLen >= 180 && posT >= 4 && posT <= 25 && !S.pos.said.out && gap(8)) {
+        S.pos.said.out = 1; return say(pick("aeroOut"), "pos", false);
+      }
+      // 7. chatter, within the per-block budget and never too often
       if (b.said >= cap(st.dur) || !gap(30)) return null;
       if (work) {
         if (power && b.onRun >= 90 && cooled("praise", 150)) return say(pick("praise", { min: Math.max(1, Math.floor(b.onRun / 60)) }, true), "praise", false);
         var slot = Math.floor(st.dur / (cap(st.dur) + 1));
         if (x.into < slot * (b.said + 1) || x.into < 20 || x.remaining < 45) return null;
         var opts_ = [];
-        if (/aero/i.test(st.cue || "")) opts_.push("aero");
         if (/gear|force/i.test(st.cue || "") || (st.cad && st.cad[1] <= 75)) opts_.push("force");
         if (/sit up/i.test(st.cue || "") && !/gear/i.test(st.cue || "")) opts_.push("sitUp");
         if (!power) {

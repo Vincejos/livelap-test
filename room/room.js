@@ -84,6 +84,15 @@
           ["Set " + k + "/2 · tempo", [200, 210], 60, [80, 85], cue, 1], ["Set " + k + "/2 · lift", [220, 230], 60, [80, 85], cue, 1], ["Set " + k + "/2 · easy", [160, 170], 120, [80, 85], other]]);
       }, []),
       [["Cool-down 1/2", [130, 140], 150, [80, 85]], ["Cool-down 2/2", [100, 110], 150, [85, 90]]]) };
+  PLANS.return4 = { name: "Comeback 4 · 2 × 10 min · 45 min", ref: 280,
+    notes: "Set 1 sitting up, set 2 in aero. Drink 25 oz (750 mL) during the session. Shift gears to hit both the cadence and the power ranges.",
+    steps: [].concat([["Warm-up 1/4", [70, 80], 300, [80, 85]], ["Warm-up 2/4", [100, 110], 300, [85, 90]], ["Warm-up 3/4", [130, 140], 300, [85, 90]], ["Warm-up 4/4", [160, 170], 300, [85, 90]]],
+      [1, 2].reduce(function (a, k) {
+        var cue = k === 1 ? "Sit up" : "Aero position", n = "Set " + k + "/2 · ";
+        return a.concat([[n + "tempo", [200, 210], 60, [80, 85], cue, 1], [n + "steady", [180, 190], 60, [80, 85], cue, 1], [n + "lift", [220, 230], 60, [80, 85], cue, 1], [n + "easy", [160, 170], 120, [80, 85], cue],
+          [n + "lift", [220, 230], 60, [80, 85], cue, 1], [n + "steady", [180, 190], 60, [80, 85], cue, 1], [n + "tempo", [200, 210], 60, [80, 85], cue, 1], [n + "easy", [160, 170], 120, [80, 85], cue]]);
+      }, []),
+      [["Cool-down 1/2", [130, 140], 150, [80, 85]], ["Cool-down 2/2", [100, 110], 150, [85, 90]]]) };
   function steps(key, ref) {
     var P = PLANS[key] || PLANS.quick;
     if (!P.ref) return P.steps.map(function (s) { return { name: s[0], pct: s[1], dur: s[2] }; });

@@ -105,6 +105,13 @@
         return a.concat([[n + "tempo", [200, 210], 150, [80, 85], cue, 1], [n + "threshold", [240, 250], 150, [80, 85], cue, 1], [n + "tempo +", [220, 230], 150, [80, 85], cue, 1], [n + "easy spin", [160, 170], 150, [90, 95], cue]]);
       }, []),
       [["Cool-down 1/2", [130, 140], 150, [80, 85]], ["Cool-down 2/2", [100, 110], 150, [85, 90]]]) };
+  PLANS.return6 = { name: "Comeback 6 (C4) · 3 × 8 min aero · 45 min", ref: 280,
+    notes: "Each 8-min block in aero, each 2-min recovery sitting up. Drink 25 oz (750 mL) during the session. Shift gears to hit both the cadence and the power ranges.",
+    steps: [["Warm-up 1/4", [70, 80], 150, [80, 85]], ["Warm-up 2/4", [100, 110], 150, [85, 90]], ["Warm-up 3/4", [130, 140], 300, [85, 90]], ["Warm-up 4/4", [160, 170], 300, [85, 90]],
+      ["Aero 1/3 · steady", [180, 190], 480, [80, 85], "Aero position", 1], ["Sit up · easy", [140, 150], 120, [80, 85], "Sit up"],
+      ["Aero 2/3 · tempo", [200, 210], 120, [80, 85], "Aero position", 1], ["Aero 2/3 · steady", [180, 190], 240, [80, 85], "Aero position", 1],
+      ["Aero 2/3 · tempo", [200, 210], 60, [80, 85], "Aero position", 1], ["Aero 2/3 · lift", [240, 250], 60, [80, 85], "Aero position", 1], ["Sit up · easy", [160, 170], 120, [80, 85], "Sit up"],
+      ["Aero 3/3 · steady", [180, 190], 480, [80, 85], "Aero position", 1], ["Sit up · easy", [140, 150], 120, [80, 85], "Sit up"]] };
   function steps(key, ref) {
     var P = PLANS[key] || PLANS.quick;
     if (!P.ref) return P.steps.map(function (s) { return { name: s[0], pct: s[1], dur: s[2] }; });

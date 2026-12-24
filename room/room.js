@@ -114,12 +114,12 @@
       ["Aero 3/3 · steady", [180, 190], 480, [80, 85], "Aero position", 1], ["Sit up · easy", [140, 150], 120, [80, 85], "Sit up"]] };
   PLANS.return7 = { name: "Comeback 7 · tempo 3-2:30-5-2:30-3 · 45 min", ref: 280,
     notes: "Whole session sitting up. Drink 25 oz (750 mL) during the session. Shift gears to hit both the cadence and the power ranges.",
-    steps: [["Warm-up 1/4", [70, 80], 300, [80, 85]], ["Warm-up 2/4", [100, 110], 300, [85, 90]], ["Warm-up 3/4", [130, 140], 300, [85, 90]], ["Warm-up 4/4", [160, 170], 300, [85, 90]],
+    steps: [["Warm-up 1/4", [70, 80], 150, [80, 85]], ["Warm-up 2/4", [100, 110], 150, [85, 90]], ["Warm-up 3/4", [130, 140], 300, [85, 90]], ["Warm-up 4/4", [160, 170], 300, [85, 90]],
       ["Tempo 1/5", [200, 210], 180, [80, 85], "Sit up", 1], ["Easy", [160, 170], 120, [80, 85], "Sit up"],
       ["Tempo 2/5", [200, 210], 150, [80, 85], "Sit up", 1], ["Easy", [160, 170], 150, [80, 85], "Sit up"],
       ["Tempo 3/5", [200, 210], 300, [80, 85], "Sit up", 1], ["Easy", [160, 170], 150, [80, 85], "Sit up"],
       ["Tempo 4/5", [200, 210], 150, [80, 85], "Sit up", 1], ["Easy", [160, 170], 120, [80, 85], "Sit up"],
-      ["Tempo 5/5", [200, 210], 180, [80, 85], "Sit up", 1]] };
+      ["Tempo 5/5", [200, 210], 180, [80, 85], "Sit up", 1], ["Cool-down 1/2", [130, 140], 150, [80, 85]], ["Cool-down 2/2", [100, 110], 150, [85, 90]]] };
   function steps(key, ref) {
     var P = PLANS[key] || PLANS.quick;
     if (!P.ref) return P.steps.map(function (s) { return { name: s[0], pct: s[1], dur: s[2] }; });
